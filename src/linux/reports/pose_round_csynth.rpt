@@ -1,0 +1,467 @@
+
+
+================================================================
+== Vitis HLS Report for 'pose_round'
+================================================================
+* Date:           Mon Nov 30 11:34:06 2026
+
+* Version:        2024.2 (Build 5238294 on Nov  8 2024)
+* Project:        hls
+* Solution:       sol (Vivado IP Flow Target)
+* Product family: zynquplus
+* Target device:  xczu3eg-sfvc784-2-e
+
+
+================================================================
+== Performance Estimates
+================================================================
++ Timing: 
+    * Summary: 
+    +--------+----------+----------+------------+
+    |  Clock |  Target  | Estimated| Uncertainty|
+    +--------+----------+----------+------------+
+    |ap_clk  |  10.00 ns|  7.300 ns|     2.70 ns|
+    +--------+----------+----------+------------+
+
++ Latency: 
+    * Summary: 
+    +---------+---------+----------+----------+-----+-----+----------+
+    |  Latency (cycles) |  Latency (absolute) |  Interval | Pipeline |
+    |   min   |   max   |    min   |    max   | min | max |   Type   |
+    +---------+---------+----------+----------+-----+-----+----------+
+    |        ?|        ?|         ?|         ?|    ?|    ?|  dataflow|
+    +---------+---------+----------+----------+-----+-----+----------+
+
+    + Detail: 
+        * Instance: 
+        +---------------------+------------------+---------+---------+-----------+-----------+-----+---------+---------+
+        |                     |                  |  Latency (cycles) |   Latency (absolute)  |    Interval   | Pipeline|
+        |       Instance      |      Module      |   min   |   max   |    min    |    max    | min |   max   |   Type  |
+        +---------------------+------------------+---------+---------+-----------+-----------+-----+---------+---------+
+        |Block_entry_proc_U0  |Block_entry_proc  |        0|        0|       0 ns|       0 ns|    0|        0|       no|
+        |front_U0             |front             |        ?|        ?|          ?|          ?|    ?|        ?|       no|
+        |backbone_U0          |backbone          |        ?|        ?|          ?|          ?|    ?|        ?|       no|
+        |head_U0              |head              |        2|  2647461|  20.000 ns|  26.475 ms|    2|  2647461|       no|
+        +---------------------+------------------+---------+---------+-----------+-----------+-----+---------+---------+
+
+        * Loop: 
+        N/A
+
+
+
+================================================================
+== Utilization Estimates
+================================================================
+* Summary: 
++-----------------+---------+-----+--------+-------+-----+
+|       Name      | BRAM_18K| DSP |   FF   |  LUT  | URAM|
++-----------------+---------+-----+--------+-------+-----+
+|DSP              |        -|    -|       -|      -|    -|
+|Expression       |        -|    -|       0|     36|    -|
+|FIFO             |        -|    -|     297|    201|    -|
+|Instance         |      343|  231|   31061|  53211|    0|
+|Memory           |        -|    -|       -|      -|    -|
+|Multiplexer      |        -|    -|       0|     63|    -|
+|Register         |        -|    -|       7|      -|    -|
++-----------------+---------+-----+--------+-------+-----+
+|Total            |      343|  231|   31365|  53511|    0|
++-----------------+---------+-----+--------+-------+-----+
+|Available        |      432|  360|  141120|  70560|    0|
++-----------------+---------+-----+--------+-------+-----+
+|Utilization (%)  |       79|   64|      22|     75|    0|
++-----------------+---------+-----+--------+-------+-----+
+
++ Detail: 
+    * Instance: 
+    +---------------------+-------------------+---------+-----+-------+-------+-----+
+    |       Instance      |       Module      | BRAM_18K| DSP |   FF  |  LUT  | URAM|
+    +---------------------+-------------------+---------+-----+-------+-------+-----+
+    |Block_entry_proc_U0  |Block_entry_proc   |        0|    0|      5|     38|    0|
+    |back_read_m_axi_U    |back_read_m_axi    |        2|    0|    707|    757|    0|
+    |back_write_m_axi_U   |back_write_m_axi   |        1|    0|    705|    752|    0|
+    |backbone_U0          |backbone           |      284|  195|  14100|  29502|    0|
+    |control_s_axi_U      |control_s_axi      |        0|    0|    704|   1256|    0|
+    |front_U0             |front              |        0|   29|  11118|  16596|    0|
+    |front_read_m_axi_U   |front_read_m_axi   |        2|    0|    707|    757|    0|
+    |front_write_m_axi_U  |front_write_m_axi  |        1|    0|    705|    752|    0|
+    |head_U0              |head               |       49|    7|    938|   1419|    0|
+    |head_read_m_axi_U    |head_read_m_axi    |        2|    0|    707|    757|    0|
+    |head_write_m_axi_U   |head_write_m_axi   |        2|    0|    665|    625|    0|
+    +---------------------+-------------------+---------+-----+-------+-------+-----+
+    |Total                |                   |      343|  231|  31061|  53211|    0|
+    +---------------------+-------------------+---------+-----+-------+-------+-----+
+
+    * DSP: 
+    N/A
+
+    * Memory: 
+    N/A
+
+    * FIFO: 
+    +-----------------------+---------+----+----+-----+------+-----+---------+
+    |          Name         | BRAM_18K| FF | LUT| URAM| Depth| Bits| Size:D*B|
+    +-----------------------+---------+----+----+-----+------+-----+---------+
+    |tobool2_loc_channel_U  |        0|  99|   0|    -|     2|    1|        2|
+    |tobool4_loc_channel_U  |        0|  99|   0|    -|     2|    1|        2|
+    |tobool_loc_channel_U   |        0|  99|   0|    -|     2|    1|        2|
+    +-----------------------+---------+----+----+-----+------+-----+---------+
+    |Total                  |        0| 297|   0|    0|     6|    3|        6|
+    +-----------------------+---------+----+----+-----+------+-----+---------+
+
+    * Expression: 
+    +-------------------------------------------+----------+----+---+----+------------+------------+
+    |               Variable Name               | Operation| DSP| FF| LUT| Bitwidth P0| Bitwidth P1|
+    +-------------------------------------------+----------+----+---+----+------------+------------+
+    |Block_entry_proc_U0_ap_continue            |       and|   0|  0|   2|           1|           1|
+    |Block_entry_proc_U0_ap_start               |       and|   0|  0|   2|           1|           1|
+    |ap_channel_done_tobool2_loc_channel        |       and|   0|  0|   2|           1|           1|
+    |ap_channel_done_tobool4_loc_channel        |       and|   0|  0|   2|           1|           1|
+    |ap_channel_done_tobool_loc_channel         |       and|   0|  0|   2|           1|           1|
+    |ap_idle                                    |       and|   0|  0|   2|           1|           1|
+    |ap_sync_done                               |       and|   0|  0|   2|           1|           1|
+    |ap_sync_ready                              |       and|   0|  0|   2|           1|           1|
+    |backbone_U0_ap_start                       |       and|   0|  0|   2|           1|           1|
+    |front_U0_ap_start                          |       and|   0|  0|   2|           1|           1|
+    |head_U0_ap_start                           |       and|   0|  0|   2|           1|           1|
+    |ap_sync_Block_entry_proc_U0_ap_ready       |        or|   0|  0|   2|           1|           1|
+    |ap_sync_backbone_U0_ap_ready               |        or|   0|  0|   2|           1|           1|
+    |ap_sync_channel_write_tobool2_loc_channel  |        or|   0|  0|   2|           1|           1|
+    |ap_sync_channel_write_tobool4_loc_channel  |        or|   0|  0|   2|           1|           1|
+    |ap_sync_channel_write_tobool_loc_channel   |        or|   0|  0|   2|           1|           1|
+    |ap_sync_front_U0_ap_ready                  |        or|   0|  0|   2|           1|           1|
+    |ap_sync_head_U0_ap_ready                   |        or|   0|  0|   2|           1|           1|
+    +-------------------------------------------+----------+----+---+----+------------+------------+
+    |Total                                      |          |   0|  0|  36|          18|          18|
+    +-------------------------------------------+----------+----+---+----+------------+------------+
+
+    * Multiplexer: 
+    +-----------------------------------------------+----+-----------+-----+-----------+
+    |                      Name                     | LUT| Input Size| Bits| Total Bits|
+    +-----------------------------------------------+----+-----------+-----+-----------+
+    |ap_sync_reg_Block_entry_proc_U0_ap_ready       |   9|          2|    1|          2|
+    |ap_sync_reg_backbone_U0_ap_ready               |   9|          2|    1|          2|
+    |ap_sync_reg_channel_write_tobool2_loc_channel  |   9|          2|    1|          2|
+    |ap_sync_reg_channel_write_tobool4_loc_channel  |   9|          2|    1|          2|
+    |ap_sync_reg_channel_write_tobool_loc_channel   |   9|          2|    1|          2|
+    |ap_sync_reg_front_U0_ap_ready                  |   9|          2|    1|          2|
+    |ap_sync_reg_head_U0_ap_ready                   |   9|          2|    1|          2|
+    +-----------------------------------------------+----+-----------+-----+-----------+
+    |Total                                          |  63|         14|    7|         14|
+    +-----------------------------------------------+----+-----------+-----+-----------+
+
+    * Register: 
+    +-----------------------------------------------+---+----+-----+-----------+
+    |                      Name                     | FF| LUT| Bits| Const Bits|
+    +-----------------------------------------------+---+----+-----+-----------+
+    |ap_sync_reg_Block_entry_proc_U0_ap_ready       |  1|   0|    1|          0|
+    |ap_sync_reg_backbone_U0_ap_ready               |  1|   0|    1|          0|
+    |ap_sync_reg_channel_write_tobool2_loc_channel  |  1|   0|    1|          0|
+    |ap_sync_reg_channel_write_tobool4_loc_channel  |  1|   0|    1|          0|
+    |ap_sync_reg_channel_write_tobool_loc_channel   |  1|   0|    1|          0|
+    |ap_sync_reg_front_U0_ap_ready                  |  1|   0|    1|          0|
+    |ap_sync_reg_head_U0_ap_ready                   |  1|   0|    1|          0|
+    +-----------------------------------------------+---+----+-----+-----------+
+    |Total                                          |  7|   0|    7|          0|
+    +-----------------------------------------------+---+----+-----+-----------+
+
+
+
+================================================================
+== Interface
+================================================================
+* Summary: 
++----------------------------+-----+-----+------------+--------------+--------------+
+|          RTL Ports         | Dir | Bits|  Protocol  | Source Object|    C Type    |
++----------------------------+-----+-----+------------+--------------+--------------+
+|s_axi_control_AWVALID       |   in|    1|       s_axi|       control|        scalar|
+|s_axi_control_AWREADY       |  out|    1|       s_axi|       control|        scalar|
+|s_axi_control_AWADDR        |   in|    8|       s_axi|       control|        scalar|
+|s_axi_control_WVALID        |   in|    1|       s_axi|       control|        scalar|
+|s_axi_control_WREADY        |  out|    1|       s_axi|       control|        scalar|
+|s_axi_control_WDATA         |   in|   32|       s_axi|       control|        scalar|
+|s_axi_control_WSTRB         |   in|    4|       s_axi|       control|        scalar|
+|s_axi_control_ARVALID       |   in|    1|       s_axi|       control|        scalar|
+|s_axi_control_ARREADY       |  out|    1|       s_axi|       control|        scalar|
+|s_axi_control_ARADDR        |   in|    8|       s_axi|       control|        scalar|
+|s_axi_control_RVALID        |  out|    1|       s_axi|       control|        scalar|
+|s_axi_control_RREADY        |   in|    1|       s_axi|       control|        scalar|
+|s_axi_control_RDATA         |  out|   32|       s_axi|       control|        scalar|
+|s_axi_control_RRESP         |  out|    2|       s_axi|       control|        scalar|
+|s_axi_control_BVALID        |  out|    1|       s_axi|       control|        scalar|
+|s_axi_control_BREADY        |   in|    1|       s_axi|       control|        scalar|
+|s_axi_control_BRESP         |  out|    2|       s_axi|       control|        scalar|
+|ap_clk                      |   in|    1|  ap_ctrl_hs|    pose_round|  return value|
+|ap_rst_n                    |   in|    1|  ap_ctrl_hs|    pose_round|  return value|
+|interrupt                   |  out|    1|  ap_ctrl_hs|    pose_round|  return value|
+|m_axi_back_read_AWVALID     |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWREADY     |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWADDR      |  out|   64|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWID        |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWLEN       |  out|    8|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWSIZE      |  out|    3|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWBURST     |  out|    2|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWLOCK      |  out|    2|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWCACHE     |  out|    4|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWPROT      |  out|    3|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWQOS       |  out|    4|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWREGION    |  out|    4|       m_axi|     back_read|       pointer|
+|m_axi_back_read_AWUSER      |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_WVALID      |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_WREADY      |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_WDATA       |  out|   32|       m_axi|     back_read|       pointer|
+|m_axi_back_read_WSTRB       |  out|    4|       m_axi|     back_read|       pointer|
+|m_axi_back_read_WLAST       |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_WID         |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_WUSER       |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARVALID     |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARREADY     |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARADDR      |  out|   64|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARID        |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARLEN       |  out|    8|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARSIZE      |  out|    3|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARBURST     |  out|    2|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARLOCK      |  out|    2|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARCACHE     |  out|    4|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARPROT      |  out|    3|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARQOS       |  out|    4|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARREGION    |  out|    4|       m_axi|     back_read|       pointer|
+|m_axi_back_read_ARUSER      |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_RVALID      |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_RREADY      |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_RDATA       |   in|   32|       m_axi|     back_read|       pointer|
+|m_axi_back_read_RLAST       |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_RID         |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_RUSER       |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_RRESP       |   in|    2|       m_axi|     back_read|       pointer|
+|m_axi_back_read_BVALID      |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_BREADY      |  out|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_BRESP       |   in|    2|       m_axi|     back_read|       pointer|
+|m_axi_back_read_BID         |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_read_BUSER       |   in|    1|       m_axi|     back_read|       pointer|
+|m_axi_back_write_AWVALID    |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWREADY    |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWADDR     |  out|   64|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWID       |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWLEN      |  out|    8|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWSIZE     |  out|    3|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWBURST    |  out|    2|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWLOCK     |  out|    2|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWCACHE    |  out|    4|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWPROT     |  out|    3|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWQOS      |  out|    4|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWREGION   |  out|    4|       m_axi|    back_write|       pointer|
+|m_axi_back_write_AWUSER     |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_WVALID     |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_WREADY     |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_WDATA      |  out|   32|       m_axi|    back_write|       pointer|
+|m_axi_back_write_WSTRB      |  out|    4|       m_axi|    back_write|       pointer|
+|m_axi_back_write_WLAST      |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_WID        |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_WUSER      |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARVALID    |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARREADY    |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARADDR     |  out|   64|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARID       |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARLEN      |  out|    8|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARSIZE     |  out|    3|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARBURST    |  out|    2|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARLOCK     |  out|    2|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARCACHE    |  out|    4|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARPROT     |  out|    3|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARQOS      |  out|    4|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARREGION   |  out|    4|       m_axi|    back_write|       pointer|
+|m_axi_back_write_ARUSER     |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_RVALID     |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_RREADY     |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_RDATA      |   in|   32|       m_axi|    back_write|       pointer|
+|m_axi_back_write_RLAST      |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_RID        |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_RUSER      |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_RRESP      |   in|    2|       m_axi|    back_write|       pointer|
+|m_axi_back_write_BVALID     |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_BREADY     |  out|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_BRESP      |   in|    2|       m_axi|    back_write|       pointer|
+|m_axi_back_write_BID        |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_back_write_BUSER      |   in|    1|       m_axi|    back_write|       pointer|
+|m_axi_front_read_AWVALID    |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWREADY    |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWADDR     |  out|   64|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWID       |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWLEN      |  out|    8|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWSIZE     |  out|    3|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWBURST    |  out|    2|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWLOCK     |  out|    2|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWCACHE    |  out|    4|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWPROT     |  out|    3|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWQOS      |  out|    4|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWREGION   |  out|    4|       m_axi|    front_read|       pointer|
+|m_axi_front_read_AWUSER     |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_WVALID     |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_WREADY     |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_WDATA      |  out|   32|       m_axi|    front_read|       pointer|
+|m_axi_front_read_WSTRB      |  out|    4|       m_axi|    front_read|       pointer|
+|m_axi_front_read_WLAST      |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_WID        |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_WUSER      |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARVALID    |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARREADY    |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARADDR     |  out|   64|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARID       |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARLEN      |  out|    8|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARSIZE     |  out|    3|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARBURST    |  out|    2|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARLOCK     |  out|    2|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARCACHE    |  out|    4|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARPROT     |  out|    3|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARQOS      |  out|    4|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARREGION   |  out|    4|       m_axi|    front_read|       pointer|
+|m_axi_front_read_ARUSER     |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_RVALID     |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_RREADY     |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_RDATA      |   in|   32|       m_axi|    front_read|       pointer|
+|m_axi_front_read_RLAST      |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_RID        |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_RUSER      |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_RRESP      |   in|    2|       m_axi|    front_read|       pointer|
+|m_axi_front_read_BVALID     |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_BREADY     |  out|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_BRESP      |   in|    2|       m_axi|    front_read|       pointer|
+|m_axi_front_read_BID        |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_read_BUSER      |   in|    1|       m_axi|    front_read|       pointer|
+|m_axi_front_write_AWVALID   |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWREADY   |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWADDR    |  out|   64|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWID      |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWLEN     |  out|    8|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWSIZE    |  out|    3|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWBURST   |  out|    2|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWLOCK    |  out|    2|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWCACHE   |  out|    4|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWPROT    |  out|    3|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWQOS     |  out|    4|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWREGION  |  out|    4|       m_axi|   front_write|       pointer|
+|m_axi_front_write_AWUSER    |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_WVALID    |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_WREADY    |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_WDATA     |  out|   32|       m_axi|   front_write|       pointer|
+|m_axi_front_write_WSTRB     |  out|    4|       m_axi|   front_write|       pointer|
+|m_axi_front_write_WLAST     |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_WID       |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_WUSER     |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARVALID   |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARREADY   |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARADDR    |  out|   64|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARID      |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARLEN     |  out|    8|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARSIZE    |  out|    3|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARBURST   |  out|    2|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARLOCK    |  out|    2|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARCACHE   |  out|    4|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARPROT    |  out|    3|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARQOS     |  out|    4|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARREGION  |  out|    4|       m_axi|   front_write|       pointer|
+|m_axi_front_write_ARUSER    |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_RVALID    |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_RREADY    |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_RDATA     |   in|   32|       m_axi|   front_write|       pointer|
+|m_axi_front_write_RLAST     |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_RID       |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_RUSER     |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_RRESP     |   in|    2|       m_axi|   front_write|       pointer|
+|m_axi_front_write_BVALID    |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_BREADY    |  out|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_BRESP     |   in|    2|       m_axi|   front_write|       pointer|
+|m_axi_front_write_BID       |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_front_write_BUSER     |   in|    1|       m_axi|   front_write|       pointer|
+|m_axi_head_read_AWVALID     |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWREADY     |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWADDR      |  out|   64|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWID        |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWLEN       |  out|    8|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWSIZE      |  out|    3|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWBURST     |  out|    2|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWLOCK      |  out|    2|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWCACHE     |  out|    4|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWPROT      |  out|    3|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWQOS       |  out|    4|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWREGION    |  out|    4|       m_axi|     head_read|       pointer|
+|m_axi_head_read_AWUSER      |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_WVALID      |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_WREADY      |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_WDATA       |  out|   32|       m_axi|     head_read|       pointer|
+|m_axi_head_read_WSTRB       |  out|    4|       m_axi|     head_read|       pointer|
+|m_axi_head_read_WLAST       |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_WID         |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_WUSER       |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARVALID     |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARREADY     |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARADDR      |  out|   64|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARID        |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARLEN       |  out|    8|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARSIZE      |  out|    3|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARBURST     |  out|    2|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARLOCK      |  out|    2|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARCACHE     |  out|    4|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARPROT      |  out|    3|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARQOS       |  out|    4|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARREGION    |  out|    4|       m_axi|     head_read|       pointer|
+|m_axi_head_read_ARUSER      |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_RVALID      |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_RREADY      |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_RDATA       |   in|   32|       m_axi|     head_read|       pointer|
+|m_axi_head_read_RLAST       |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_RID         |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_RUSER       |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_RRESP       |   in|    2|       m_axi|     head_read|       pointer|
+|m_axi_head_read_BVALID      |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_BREADY      |  out|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_BRESP       |   in|    2|       m_axi|     head_read|       pointer|
+|m_axi_head_read_BID         |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_read_BUSER       |   in|    1|       m_axi|     head_read|       pointer|
+|m_axi_head_write_AWVALID    |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWREADY    |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWADDR     |  out|   64|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWID       |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWLEN      |  out|    8|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWSIZE     |  out|    3|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWBURST    |  out|    2|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWLOCK     |  out|    2|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWCACHE    |  out|    4|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWPROT     |  out|    3|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWQOS      |  out|    4|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWREGION   |  out|    4|       m_axi|    head_write|       pointer|
+|m_axi_head_write_AWUSER     |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_WVALID     |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_WREADY     |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_WDATA      |  out|   32|       m_axi|    head_write|       pointer|
+|m_axi_head_write_WSTRB      |  out|    4|       m_axi|    head_write|       pointer|
+|m_axi_head_write_WLAST      |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_WID        |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_WUSER      |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARVALID    |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARREADY    |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARADDR     |  out|   64|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARID       |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARLEN      |  out|    8|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARSIZE     |  out|    3|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARBURST    |  out|    2|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARLOCK     |  out|    2|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARCACHE    |  out|    4|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARPROT     |  out|    3|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARQOS      |  out|    4|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARREGION   |  out|    4|       m_axi|    head_write|       pointer|
+|m_axi_head_write_ARUSER     |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_RVALID     |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_RREADY     |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_RDATA      |   in|   32|       m_axi|    head_write|       pointer|
+|m_axi_head_write_RLAST      |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_RID        |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_RUSER      |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_RRESP      |   in|    2|       m_axi|    head_write|       pointer|
+|m_axi_head_write_BVALID     |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_BREADY     |  out|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_BRESP      |   in|    2|       m_axi|    head_write|       pointer|
+|m_axi_head_write_BID        |   in|    1|       m_axi|    head_write|       pointer|
+|m_axi_head_write_BUSER      |   in|    1|       m_axi|    head_write|       pointer|
++----------------------------+-----+-----+------------+--------------+--------------+
+

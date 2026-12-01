@@ -9,3 +9,7 @@ runs/lightpose_simcc_w8a8_in8_head_w8a8_256x192/*
 !runs/lightpose_simcc_w8a8_in8_head_w8a8_256x192/pose.pt
 !runs/lightpose_simcc_w8a8_in8_head_w8a8_256x192/training_state.pt
 !runs/lightpose_simcc_w8a8_in8_head_w8a8_256x192/export/
+
+!runs/lightpose_simcc_head_w8a8/
+src/linux/hardware_build/
+.Xil/

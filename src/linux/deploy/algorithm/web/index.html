@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LightPose 实时预览</title>
+<style>body{margin:0;background:#111;color:white;text-align:center}img{max-width:100vw;max-height:100dvh}</style>
+<img id="pose" alt="等待摄像头画面">
+<script>
+const image = document.getElementById('pose');
+let started;
+function refresh() {
+    started = performance.now();
+    image.src = 'frame.jpg?t=' + Date.now();
+}
+image.onload = () => setTimeout(refresh, Math.max(0, 100 - (performance.now() - started)));
+image.onerror = () => setTimeout(refresh, 500);
+refresh();
+</script>
+</html>
