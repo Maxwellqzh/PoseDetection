@@ -1,5 +1,7 @@
 """Single-board capture and inference service for a trusted LAN."""
 import argparse
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
@@ -33,10 +35,28 @@ class Runtime:
         self.directory = directory
         self.preview = directory / 'frame.jpg'
         self.headless = headless
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.loop = None
         self.lock = Lock()
         self.process = self.engine = None
         self.mode = 'off'
         self.session = secrets.token_hex(12)
+
+    def open_engine(self):
+        # PYNQ creates asyncio-backed device objects during overlay discovery.
+        if self.loop is None:
+            self.loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(self.loop)
+        self.engine = PhoneInference(BASE.parent / 'hardware')
+
+    def release_engine(self):
+        self.engine = None
+
+    def close(self):
+        self.stop()
+        if self.loop is not None:
+            self.worker.submit(self.loop.close).result()
+        self.worker.shutdown(wait=True)
 
     def status(self):
         failed = self.process is not None and self.process.poll() is not None
@@ -48,7 +68,8 @@ class Runtime:
                 self.process.terminate()
                 self.process.wait(timeout=10)
             self.process = None
-        self.engine = None
+        if self.engine is not None:
+            self.worker.submit(self.release_engine).result()
         self.mode = 'off'
         self.preview.unlink(missing_ok=True)
         self.session = secrets.token_hex(12)
@@ -69,7 +90,7 @@ class Runtime:
                     cmd.append('--headless')
                 self.process = subprocess.Popen(cmd, cwd=self.directory)
             else:
-                self.engine = PhoneInference(BASE.parent / 'hardware')
+                self.worker.submit(self.open_engine).result()
             self.mode = mode
             return self.status()
 
@@ -80,7 +101,7 @@ class Runtime:
             if self.mode != 'phone' or session != self.session:
                 raise Conflict('手机模式已失效')
             try:
-                points, scores = self.engine.infer(rgb)
+                points, scores = self.worker.submit(self.engine.infer, rgb).result()
             except Exception:
                 # A subsequent session reloads the overlay before using the core.
                 self.stop()
@@ -194,7 +215,7 @@ def main():
             pass
         finally:
             with rt.lock:
-                rt.stop()
+                rt.close()
 
 
 if __name__ == '__main__':
