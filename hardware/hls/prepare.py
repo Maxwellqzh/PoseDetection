@@ -38,9 +38,9 @@ class Operation:
                    *(float(x.removesuffix("f")) for x in fields[18:]))
 
 
-root = Path(__file__).resolve().parents[2]
-source = root / "hardware/parameters"
-out = root / "hardware_build/three_stage_single_fast"
+root = Path(__file__).resolve().parents[1]
+source = root / "hls/parameters"
+out = root / "build/core"
 out.mkdir(parents=True, exist_ok=True)
 mem = np.memmap(source / "memory.f32", dtype="<f4", mode="r")
 lines = re.findall(r"^  \{(.*)\}", (source / "schedule.hpp").read_text(), re.M)

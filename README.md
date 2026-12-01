@@ -1,12 +1,25 @@
 # LightPose-SimCC
-AUP-ZU3 单人姿态估计。当前训练配置为 256×192、单尺度 k=1、W8A8。Windows 和 Linux 在仓库根目录运行以下命令。
+
+AUP-ZU3 8 GB 单人姿态估计工程。网络使用 W8A8、单尺度 SimCC k=1，输入高 256、宽 192。
+
+| 目录 | 职责 |
+|---|---|
+| [training](training/) | 网络定义、训练与量化、验证、检查点和 QONNX 导出 |
+| [hardware](hardware/README.md) | HLS 神经网络加速器、Vivado 整板集成、构建报告及板上部署文件 |
+| [ps](ps/README.md) | ARM 端摄像头控制、图像预处理、推理调度、关键点解码和手机预览 |
+| [report](report/main.tex) | LaTeX 项目报告入口，历史阶段报告和图表见 [history](report/history/) |
+
+## 训练与量化
+
+在仓库根目录运行。训练前按本机 CUDA 环境安装 PyTorch，配置文件为 training/src/config.yaml。COCO 数据在每台机器上单独准备，默认位置为 training/zip，也可将 coco_root 指向原有数据目录。默认配置会复用已有训练状态，继续训练前请备份需要保留的检查点。
+
 ```shell
-python -m pip install -r src/requirements.txt
-python src/val.py
-python src/export_qonnx.py
-python -u src/train.py
+python -m pip install -r training/src/requirements.txt
+python training/src/val.py
+python training/src/export_qonnx.py
+python -u training/src/train.py
 ```
-训练前按本机 CUDA 环境安装对应的 PyTorch。训练参数由 src/config.yaml 管理。COCO 2017 图像和标注在各机器的 zip/ 下单独准备。仓库提供 pose.pt 供验证和导出，当前版本也同步断点 training_state.pt 与已导出的 QONNX；其他历史实验保存在本机 runs/。复用同一输出目录训练前请备份要保留的权重。硬件实验见 [部署报告](src/docs/FPGA_DEPLOYMENT_REPORT.md)。
 
+## 部署与报告
 
-当前三段计算核心、OV5640 整板构建、PYNQ 部署文件及手机预览见 [Linux 板端工程](src/linux/README.md)。
+上板需要 hardware/deploy 和 ps/algorithm 两部分，目录布局和启动命令见 [PS 使用说明](ps/README.md)。报告可在 report 目录用 XeLaTeX 编译 main.tex，需安装 ctex 中文宏包及对应字体。

@@ -1,0 +1,16 @@
+\documentclass[UTF8]{ctexart}
+\title{基于 AUP-ZU3 的单人姿态估计系统}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+\section{网络训练与量化}
+系统使用 LightPose 主干和单尺度 SimCC 坐标头。网络输入高 256、宽 192，
+权重与输入激活采用 8 位量化。训练端负责模型验证及 QONNX 导出。
+\section{硬件部署}
+HLS 计算核心执行网络运算。Vivado 整板工程将核心与处理系统、
+摄像头采集和 DMA 相连，通过 DDR 交换输入与输出。
+\section{PS 板端算法}
+ARM 端处理摄像头图像、旋转、裁剪与缩放，提交推理并解码 17 个关键点。
+竖屏模式支持显示骨架和手机预览。背景差分、自动人体框和时序后处理属于后续工作。
+\end{document}

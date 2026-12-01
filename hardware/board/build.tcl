@@ -1,8 +1,8 @@
 set src [file dirname [file normalize [info script]]]
-source $src/variant.tcl
+source $src/../hls/variant.tcl
 set_param board.repoPaths [list [file normalize ~/projects/finn-pose/deps/board_files]]
 set pose_repo $out/hls/sol/impl/ip
-set out "${out}_ov5640_vga_compact12"
+set out [file normalize "$src/../build/system"]
 set camera_xdc j3_compact12.xdc
 create_project -force pose3 $out/board -part xczu3eg-sfvc784-2-e
 set_property board_part realdigital.org:aup-zu3-8gb:part0:1.0 [current_project]
@@ -32,7 +32,7 @@ bus memory_bus/M00_AXI ps/S_AXI_HP0_FPD
 wire ps/pl_clk0 {ps/maxihpm0_fpd_aclk ps/saxihp0_fpd_aclk pose_net/ap_clk control_bus/aclk memory_bus/aclk rst/slowest_sync_clk}
 wire ps/pl_resetn0 {rst/ext_reset_in}
 wire rst/peripheral_aresetn {pose_net/ap_rst_n control_bus/aresetn memory_bus/aresetn}
-source $src/../ov5640/camera_bd.tcl
+source $src/camera_bd.tcl
 assign_bd_address
 validate_bd_design
 save_bd_design

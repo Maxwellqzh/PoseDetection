@@ -1,4 +1,4 @@
-set cam_src [file normalize "$src/../ov5640"]
+set cam_src $src
 add_files -norecurse $cam_src/dvp_capture.v
 add_files -fileset constrs_1 -norecurse $cam_src/$camera_xdc
 update_compile_order -fileset sources_1
