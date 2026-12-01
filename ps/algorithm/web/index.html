@@ -82,12 +82,22 @@ async function upload(g){
     if(g===generation)timer=setTimeout(()=>upload(g),100);
 }
 async function select(mode){
+    if(mode==='phone'){
+        let reason='';
+        if(!window.isSecureContext){
+            reason=location.protocol==='http:'
+                ? '当前打开的是 HTTP。请在系统浏览器地址栏输入完整的 HTTPS 网址。'
+                : '浏览器未将此页认作安全连接。请在系统浏览器检查证书和地址。';
+        }else if(!navigator.mediaDevices?.getUserMedia){
+            reason='连接已受信任，但当前浏览器未提供摄像头接口。请用系统浏览器或 Chrome 打开。';
+        }
+        if(reason){board.onload=board.onerror=null;clearTimeout(timer);el('status').textContent=reason;return}
+    }
     stop();const g=generation;
     const buttons=[el('boardBtn'),el('phoneBtn')];buttons.forEach(b=>b.disabled=true);
     el('status').textContent='正在连接';board.hidden=true;el('mobile').hidden=true;
     try{
         if(mode==='phone'){
-            if(!navigator.mediaDevices?.getUserMedia)throw Error('手机摄像头需要通过受信任的 HTTPS 打开此页');
             stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
         }
         state=await api('/api/state');
