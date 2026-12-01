@@ -1,0 +1,42 @@
+# 填写同时含有 annotations、train2017 和 val2017 的目录。
+coco_root: ../zip
+input_size: [256, 192]  # 高、宽，单位为像素，取 32 的倍数
+model: lightpose_simcc
+backbone_output_stride: 32
+simcc_head: legacy  # paper: 双轴分类、半像素分箱；legacy: 已训练的原版
+fuse_stride16: false  # 单尺度 SimCC 头
+checkpoint: ../runs/{model}/pose.pt
+quantization:
+  weight_bits: 8
+  activation_bits: 8
+  input_bits: 8
+  simcc_weight_bits: 8       # 关节投影卷积和坐标分类线性层
+  simcc_activation_bits: 8   # 两层的输入激活位宽
+
+train:
+  stage: qat  # float：浮点训练；qat_finetune：从最佳浮点权重微调；qat：原直接 QAT
+  finetune_epochs: 20
+  finetune_learning_rate: 0.0001
+  simcc_sigma: 0  # paper 头用均匀标签平滑，关闭高斯标签
+  early_stopping_patience: 8  # 连续多少轮 val_loss 未创新低就停止，0 表示关闭
+  resume: true  # 自动从上一个已验证完成的 epoch 继续
+  legacy_completed_epochs: 0  # 仅首次导入旧 last.pt 使用；可按旧终端填已完成轮数
+  profile_batches: 10  # 首轮跳过前 3 批后统计耗时，0 关闭
+  log_interval: 50
+  pretrained: pretrained/lightpose/model_best.pth.tar
+  epochs: 120
+  batch_size: 128
+  workers: 16
+  learning_rate: 0.001
+
+validation:
+  simcc_render_threshold: 0.02  # 只控制 SimCC 骨架图显示
+  weights: best  # best 使用 val_loss 最低的 pose.pt，last 使用最后一轮
+  run_test: false  # true 会在验证结束后继续生成 test2017 骨架图
+  output: ../runs/{model}/evaluation
+  detector: ../runs/lightpose_simcc_head_w8a8/last.pth
+
+export:
+  mode: checkpoint  # checkpoint 使用训练权重；smoke 使用随机权重验证导出
+  checkpoint_dir: ../runs/{model}/export
+  smoke_dir: ../runs/{model}/smoke

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+src/.runtime/
+zip/*
+!zip/.gitkeep
+runs/*
+!runs/lightpose_simcc_w8a8_in8_head_w8a8_256x192/
+runs/lightpose_simcc_w8a8_in8_head_w8a8_256x192/*
+!runs/lightpose_simcc_w8a8_in8_head_w8a8_256x192/pose.pt

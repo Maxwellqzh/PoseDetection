@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" role="img" aria-labelledby="title desc">
+<title id="title">AUP-ZU3 单人姿态视频流水线设计</title>
+<desc id="desc">三个同时驻留的硬件级通过 DDR 双缓冲交接，在不同帧上并行。主干内部复用计算核。</desc>
+<defs>
+<marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+<path d="M0 0 L8 4 L0 8 Z" fill="#526b79"/>
+</marker>
+</defs>
+<g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1200" height="660" rx="8" fill="#f7fafb" stroke="none"/>
+<text x="36" y="53" text-anchor="start" font-size="32" fill="#183044" font-weight="700">LightPose-SimCC  ·  视频帧在 AUP-ZU3 上怎样流动</text>
+<text x="38" y="87" text-anchor="start" font-size="18" fill="#183044" font-weight="400">拟议架构   /   单人输入 256 × 192   /   三级同时驻留在同一份 bitstream 中</text>
+<rect x="36" y="112" width="1128" height="53" rx="8" fill="#e5edf1" stroke="none"/>
+<text x="54" y="145" text-anchor="start" font-size="18" fill="#183044" font-weight="700">PS / ARM 调度</text>
+<text x="220" y="145" text-anchor="start" font-size="17" fill="#183044" font-weight="400">通过 AXI-Lite 下发缓冲地址和帧号，检查完成状态，释放已读槽位。</text>
+<text x="38" y="206" text-anchor="start" font-size="21" fill="#183044" font-weight="700">单帧数据路径</text>
+<rect x="36" y="226" width="215" height="114" rx="8" fill="#d6efe8" stroke="none"/>
+<text x="48" y="258" text-anchor="start" font-size="19" fill="#183044" font-weight="700">① 采集与预处理</text>
+<text x="48" y="291" text-anchor="start" font-size="15" fill="#183044" font-weight="400">摄像头 → 单人 ROI</text>
+<text x="48" y="316" text-anchor="start" font-size="15" fill="#183044" font-weight="400">缩放、输入量化与打包</text>
+<rect x="284" y="226" width="145" height="114" rx="8" fill="#f7e9c9" stroke="none"/>
+<text x="296" y="258" text-anchor="start" font-size="19" fill="#183044" font-weight="700">DDR · X</text>
+<text x="296" y="291" text-anchor="start" font-size="15" fill="#183044" font-weight="400">输入槽 X0 / X1</text>
+<text x="296" y="316" text-anchor="start" font-size="15" fill="#183044" font-weight="400">3 × 256 × 192</text>
+<rect x="462" y="226" width="245" height="114" rx="8" fill="#d8e8fa" stroke="none"/>
+<text x="474" y="258" text-anchor="start" font-size="19" fill="#183044" font-weight="700">② Backbone</text>
+<text x="474" y="291" text-anchor="start" font-size="15" fill="#183044" font-weight="400">读取 X，计算主干特征</text>
+<text x="474" y="316" text-anchor="start" font-size="15" fill="#183044" font-weight="400">换层参数，复用卷积引擎</text>
+<rect x="740" y="226" width="145" height="114" rx="8" fill="#f7e9c9" stroke="none"/>
+<text x="752" y="258" text-anchor="start" font-size="19" fill="#183044" font-weight="700">DDR · F</text>
+<text x="752" y="291" text-anchor="start" font-size="15" fill="#183044" font-weight="400">特征槽 F0 / F1</text>
+<text x="752" y="316" text-anchor="start" font-size="15" fill="#183044" font-weight="400">160 × 8 × 6</text>
+<rect x="918" y="226" width="245" height="114" rx="8" fill="#e8dff6" stroke="none"/>
+<text x="930" y="258" text-anchor="start" font-size="19" fill="#183044" font-weight="700">③ SimCC 头</text>
+<text x="930" y="291" text-anchor="start" font-size="15" fill="#183044" font-weight="400">关节投影与坐标分类</text>
+<text x="930" y="316" text-anchor="start" font-size="15" fill="#183044" font-weight="400">输出 17 × (192 + 256)</text>
+<path d="M251 280 H281" stroke="#526b79" stroke-width="2" marker-end="url(#a)"/>
+<path d="M429 280 H459" stroke="#526b79" stroke-width="2" marker-end="url(#a)"/>
+<path d="M707 280 H737" stroke="#526b79" stroke-width="2" marker-end="url(#a)"/>
+<path d="M885 280 H915" stroke="#526b79" stroke-width="2" marker-end="url(#a)"/>
+<text x="38" y="379" text-anchor="start" font-size="17" fill="#183044" font-weight="400">DDR 读写由 DMA 或 AXI 主口完成。头部结果写回 DDR，ARM 解码后按帧号叠加到对应原图。</text>
+<text x="38" y="432" text-anchor="start" font-size="21" fill="#183044" font-weight="700">连续帧调度</text>
+<text x="210" y="432" text-anchor="start" font-size="16" fill="#183044" font-weight="400">示意时隙；实际交接由完成状态驱动。</text>
+<text x="335" y="467" text-anchor="middle" font-size="16" fill="#526b79" font-weight="700">时隙 1</text>
+<text x="555" y="467" text-anchor="middle" font-size="16" fill="#526b79" font-weight="700">时隙 2</text>
+<text x="775" y="467" text-anchor="middle" font-size="16" fill="#526b79" font-weight="700">时隙 3</text>
+<text x="995" y="467" text-anchor="middle" font-size="16" fill="#526b79" font-weight="700">时隙 4</text>
+<text x="40" y="507" text-anchor="start" font-size="18" fill="#183044" font-weight="700">采集与预处理</text>
+<rect x="231" y="482" width="208" height="36" rx="8" fill="#d6efe8" stroke="none"/>
+<text x="335" y="507" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 1</text>
+<rect x="451" y="482" width="208" height="36" rx="8" fill="#d6efe8" stroke="none"/>
+<text x="555" y="507" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 2</text>
+<rect x="671" y="482" width="208" height="36" rx="8" fill="#d6efe8" stroke="none"/>
+<text x="775" y="507" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 3</text>
+<rect x="891" y="482" width="208" height="36" rx="8" fill="#d6efe8" stroke="none"/>
+<text x="995" y="507" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 4</text>
+<text x="40" y="555" text-anchor="start" font-size="18" fill="#183044" font-weight="700">Backbone</text>
+<rect x="231" y="530" width="208" height="36" rx="8" fill="#eef1f3" stroke="none"/>
+<text x="335" y="555" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">—</text>
+<rect x="451" y="530" width="208" height="36" rx="8" fill="#d8e8fa" stroke="none"/>
+<text x="555" y="555" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 1</text>
+<rect x="671" y="530" width="208" height="36" rx="8" fill="#d8e8fa" stroke="none"/>
+<text x="775" y="555" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 2</text>
+<rect x="891" y="530" width="208" height="36" rx="8" fill="#d8e8fa" stroke="none"/>
+<text x="995" y="555" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 3</text>
+<text x="40" y="603" text-anchor="start" font-size="18" fill="#183044" font-weight="700">SimCC 头</text>
+<rect x="231" y="578" width="208" height="36" rx="8" fill="#eef1f3" stroke="none"/>
+<text x="335" y="603" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">—</text>
+<rect x="451" y="578" width="208" height="36" rx="8" fill="#eef1f3" stroke="none"/>
+<text x="555" y="603" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">—</text>
+<rect x="671" y="578" width="208" height="36" rx="8" fill="#e8dff6" stroke="none"/>
+<text x="775" y="603" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 1</text>
+<rect x="891" y="578" width="208" height="36" rx="8" fill="#e8dff6" stroke="none"/>
+<text x="995" y="603" text-anchor="middle" font-size="17" fill="#183044" font-weight="400">帧 2</text>
+</g>
+</svg>
