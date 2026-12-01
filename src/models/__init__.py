@@ -51,3 +51,4 @@ def build_model(name, quantization=Quantization(), input_size=(160, 128), fuse_s
         raise ValueError(f"Unsupported model: {name}")
     model = LightPoseSimCC(quantization, input_size, fuse_stride16, simcc_head, output_stride=output_stride)
     return prepare_qat(model, quantization) if quantized else model
+from .lightpose import LightPose
