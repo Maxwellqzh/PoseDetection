@@ -1,0 +1,13 @@
+[Unit]
+Description=LightPose camera and pose service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/xilinx/jupyter_notebooks/PoseDetection
+ExecStart=/bin/bash /home/xilinx/jupyter_notebooks/PoseDetection/algorithm/start_phone.sh --headless --bind 0.0.0.0 --port 8443 --cert /etc/lightpose/pose.crt --key /etc/lightpose/pose.key
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

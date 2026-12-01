@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
-set -eu
+set -eo pipefail
 base=$(dirname "$(readlink -f "$0")")
-preview=$(mktemp -d /dev/shm/lightpose-preview-XXXXXX)
-cp "$base/web/index.html" "$preview/"
-python3 -m http.server 18765 --bind 127.0.0.1 --directory "$preview" >/dev/null 2>&1 &
-server=$!
-cleanup() {
-    kill "$server" 2>/dev/null || true
-    wait "$server" 2>/dev/null || true
-    rm -f "$preview"/{index.html,frame.jpg,frame.tmp.jpg}
-    rmdir "$preview"
-}
-trap cleanup EXIT
-sleep .25
-kill -0 "$server"
-bash "$base/capture_pose.sh" --live --portrait cw --min-score 0.55 --preview-jpeg "$preview/frame.jpg"
+source /etc/profile.d/xrt_setup.sh
+source /etc/profile.d/pynq_venv.sh
+exec 9>/tmp/lightpose-camera.lock
+flock -n 9 || { echo 'Another capture is running.' >&2; exit 1; }
+if [[ -z ${DISPLAY:-} ]] && pgrep -x Xorg >/dev/null; then
+    export DISPLAY=:0
+    XAUTHORITY=$(ps -C Xorg -o args= | awk '{for(i=1;i<NF;i++) if($i=="-auth") print $(i+1)}')
+    export XAUTHORITY
+fi
+export PYTHONDONTWRITEBYTECODE=1
+exec python3 -u "$base/backend.py" "$@"

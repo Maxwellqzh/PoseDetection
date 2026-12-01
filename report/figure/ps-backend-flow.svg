@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 790" role="img" aria-labelledby="title"><title id="title">PS 双模式姿态识别流程</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#467067"/></marker></defs><rect width="840" height="790" fill="#fafcfb"/><g font-family="Noto Sans CJK SC, sans-serif" font-size="18" text-anchor="middle" fill="#172e2a">
+<rect x="275" y="18" width="290" height="48" rx="9" fill="#dbede6" stroke="#79978f"/><text x="420.0" y="48">手机选择摄像头模式</text>
+<path d="M420 66 V82 H215 V102" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="105" width="350" height="48" rx="9" fill="#e6f1f7" stroke="#79978f"/><text x="215.0" y="135">板载 OV5640</text>
+<path d="M215 153 V177" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="180" width="350" height="48" rx="9" fill="#e6f1f7" stroke="#79978f"/><text x="215.0" y="210">PL 采集 → DMA → DDR</text>
+<path d="M215 228 V252" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="255" width="350" height="48" rx="9" fill="#e6f1f7" stroke="#79978f"/><text x="215.0" y="285">PS 旋转、缩放至 192 × 256</text>
+<path d="M215 303 V326 H420 V346" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<path d="M420 66 V82 H625 V102" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="450" y="105" width="350" height="48" rx="9" fill="#f6eddc" stroke="#79978f"/><text x="625.0" y="135">手机摄像头</text>
+<path d="M625 153 V177" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="450" y="180" width="350" height="48" rx="9" fill="#f6eddc" stroke="#79978f"/><text x="625.0" y="210">拖动或缩放 3:4 裁剪框</text>
+<path d="M625 228 V252" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="450" y="255" width="350" height="48" rx="9" fill="#f6eddc" stroke="#79978f"/><text x="625.0" y="285">手机缩放并上传 JPEG → PS 解码</text>
+<path d="M625 303 V326 H420 V346" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="220" y="349" width="400" height="48" rx="9" fill="#e4f3eb" stroke="#79978f"/><text x="420.0" y="379">PS 编码 INT8 → 刷新 DDR 输入</text>
+<path d="M420 397 V421" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="220" y="424" width="400" height="48" rx="9" fill="#e4f3eb" stroke="#79978f"/><text x="420.0" y="454">PL 前端 → 主干 → SimCC 坐标头</text>
+<path d="M420 472 V496" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="220" y="499" width="400" height="48" rx="9" fill="#e4f3eb" stroke="#79978f"/><text x="420.0" y="529">PS 读取分数 → 分轴解码</text>
+<path d="M420 547 V573 H215 V595" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="598" width="350" height="48" rx="9" fill="#ebedf7" stroke="#79978f"/><text x="215.0" y="628">板载模式 · 同帧坐标还原与骨架绘制</text>
+<path d="M215 646 V676" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="679" width="350" height="48" rx="9" fill="#ebedf7" stroke="#79978f"/><text x="215.0" y="709">Mini DP / JPEG 手机预览</text>
+<path d="M420 547 V573 H625 V595" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="450" y="598" width="350" height="48" rx="9" fill="#ebedf7" stroke="#79978f"/><text x="625.0" y="628">手机模式 · 返回会话、帧号和关键点</text>
+<path d="M625 646 V676" fill="none" stroke="#467067" stroke-width="2" marker-end="url(#a)"/>
+<rect x="450" y="679" width="350" height="48" rx="9" fill="#ebedf7" stroke="#79978f"/><text x="625.0" y="709">手机在对应裁剪图上绘制骨架</text>
+</g></svg>

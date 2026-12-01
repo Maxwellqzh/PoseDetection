@@ -1,19 +1,112 @@
 <!doctype html>
-<html lang="zh">
+<html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LightPose 实时预览</title>
-<style>body{margin:0;background:#111;color:white;text-align:center}img{max-width:100vw;max-height:100dvh}</style>
-<img id="pose" alt="等待摄像头画面">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LightPose · 实时姿态</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111a21;color:#ecf1ef;font:16px "Noto Sans",system-ui,sans-serif}main{max-width:760px;margin:auto;padding:20px}h1{font-size:24px;margin:0 0 16px}nav{display:flex;gap:8px;margin-bottom:12px}button{font:inherit;background:#25343e;border:1px solid #52616a;border-radius:8px;color:inherit;padding:9px 15px}button[aria-pressed=true]{background:#b5ecd7;color:#10241c}#status{min-height:1.4em;color:#b5ecd7}#stage{position:relative;line-height:0}video,#board{display:block;width:100%;max-height:68vh;object-fit:contain}#stage video{max-height:none;height:auto}#box{position:absolute;border:3px solid #92f6ce;touch-action:none;cursor:move;box-shadow:0 0 0 1px #10241c inset}label{display:flex;align-items:center;gap:12px;margin:12px 0}input{flex:1}canvas{max-width:100%;border-radius:6px}h2{font-size:16px}[hidden]{display:none!important}
+</style>
+<main><h1>LightPose 实时姿态</h1>
+<nav><button id="boardBtn">板载摄像头</button><button id="phoneBtn">手机摄像头</button></nav>
+<p id="status" role="status"></p><img id="board" alt="板载摄像头识别结果" hidden>
+<section id="mobile" hidden><div id="stage"><video playsinline autoplay muted></video><div id="box" aria-label="拖动裁剪框"></div></div>
+<label>裁剪范围<input id="size" type="range" min="20" max="100" value="75"></label>
+<h2>当前裁剪的识别结果</h2><canvas id="result" width="192" height="256"></canvas></section></main>
 <script>
-const image = document.getElementById('pose');
-let started;
-function refresh() {
-    started = performance.now();
-    image.src = 'frame.jpg?t=' + Date.now();
+'use strict';
+const el = id => document.getElementById(id);
+const video = document.querySelector('video'), board = el('board'), box = el('box');
+const canvas = document.createElement('canvas'); canvas.width=192; canvas.height=256;
+const output=el('result').getContext('2d'), crop=canvas.getContext('2d');
+const links=[[0,1],[0,2],[1,3],[2,4],[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
+let state, generation=0, frame=0, stream, timer, drag;
+let cx=.5, cy=.5;
+function roi(){
+    const w=video.videoWidth,h=video.videoHeight;
+    const rw=Math.min(w,h*.75)*Number(el('size').value)/100,rh=rw/.75;
+    const x=Math.max(0,Math.min(w-rw,cx*w-rw/2)),y=Math.max(0,Math.min(h-rh,cy*h-rh/2));
+    return {x,y,rw,rh,w,h};
 }
-image.onload = () => setTimeout(refresh, Math.max(0, 100 - (performance.now() - started)));
-image.onerror = () => setTimeout(refresh, 500);
-refresh();
+function layout(){
+    if(!video.videoWidth)return;
+    const {x,y,rw,rh,w,h}=roi();
+    Object.assign(box.style,{left:x/w*100+'%',top:y/h*100+'%',width:rw/w*100+'%',height:rh/h*100+'%'});
+}
+box.onpointerdown=e=>{
+    const {x,y,rw,rh,w,h}=roi();
+    drag={x:e.clientX,y:e.clientY,cx:(x+rw/2)/w,cy:(y+rh/2)/h};
+    box.setPointerCapture(e.pointerId);
+};
+box.onpointermove=e=>{
+    if(!drag)return;
+    cx=Math.max(0,Math.min(1,drag.cx+(e.clientX-drag.x)/video.clientWidth));
+    cy=Math.max(0,Math.min(1,drag.cy+(e.clientY-drag.y)/video.clientHeight));layout();
+};
+box.onlostpointercapture=()=>{drag=null}; el('size').oninput=layout; video.onresize=layout;
+function stop(){
+    ++generation;clearTimeout(timer);
+    board.onload=board.onerror=null;board.removeAttribute('src');
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    stream=null;video.srcObject=null;output.clearRect(0,0,192,256);
+}
+async function api(path,options){
+    const response=await fetch(path,options), data=await response.json();
+    if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status});
+    return data;
+}
+function draw(points,scores){
+    output.drawImage(canvas,0,0);output.strokeStyle='#ffe34a';output.lineWidth=2;
+    for(const [a,b] of links)if(scores[a]>=.55&&scores[b]>=.55){
+        output.beginPath();output.moveTo(...points[a]);output.lineTo(...points[b]);output.stroke();
+    }
+    output.fillStyle='#85fa91';
+    points.forEach(([x,y],i)=>{if(scores[i]>=.55){output.beginPath();output.arc(x,y,2,0,2*Math.PI);output.fill()}});
+}
+async function upload(g){
+    if(g!==generation)return;
+    try{
+        if(video.readyState>=2){
+            const {x,y,rw,rh}=roi(), id=++frame;
+            crop.drawImage(video,x,y,rw,rh,0,0,192,256);
+            const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.90));
+            if(g!==generation)return;
+            const r=await api('/api/frame',{method:'POST',headers:{'X-LightPose':'1','X-Frame':String(id),'X-Session':state.session},body:jpeg});
+            if(g!==generation)return;
+            if(r.frame===id&&r.session===state.session){draw(r.points,r.scores);el('status').textContent='识别帧 '+id}
+        }
+    }catch(e){
+        if(g!==generation)return;
+        el('status').textContent=e.message;
+        if(e.status===409||e.status===503){stop();return}
+    }
+    if(g===generation)timer=setTimeout(()=>upload(g),100);
+}
+async function select(mode){
+    stop();const g=generation;
+    const buttons=[el('boardBtn'),el('phoneBtn')];buttons.forEach(b=>b.disabled=true);
+    el('status').textContent='正在连接';board.hidden=true;el('mobile').hidden=true;
+    try{
+        if(mode==='phone'){
+            if(!navigator.mediaDevices?.getUserMedia)throw Error('手机摄像头需要通过受信任的 HTTPS 打开此页');
+            stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
+        }
+        state=await api('/api/state');
+        state=await api('/api/mode',{method:'POST',headers:{'X-LightPose':'1','Content-Type':'application/json'},body:JSON.stringify({mode,session:state.session})});
+        buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(mode===['board','phone'][i])));
+        if(mode==='board'){
+            board.hidden=false;
+            const poll=()=>{if(g===generation)board.src='/frame.jpg?t='+Date.now()};
+            board.onload=()=>{el('status').textContent='板载摄像头';timer=setTimeout(poll,100)};
+            board.onerror=()=>{el('status').textContent='等待板载画面，请检查摄像头或模式';timer=setTimeout(poll,500)};
+            poll();
+        }else{
+            el('mobile').hidden=false;video.srcObject=stream;await video.play();layout();upload(g);
+        }
+    }catch(e){stop();el('status').textContent=e.message}
+    finally{buttons.forEach(b=>b.disabled=false)}
+}
+el('boardBtn').onclick=()=>select('board');el('phoneBtn').onclick=()=>select('phone');
+window.addEventListener('pagehide',stop);
+(async()=>{try{state=await api('/api/state');if(state.mode==='board')await select('board');else el('status').textContent='选择摄像头开始预览'}catch(e){el('status').textContent=e.message}})();
 </script>
 </html>
