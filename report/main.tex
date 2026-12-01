@@ -1,16 +1,247 @@
-\documentclass[UTF8]{ctexart}
-\title{基于 AUP-ZU3 的单人姿态估计系统}
-\author{}
-\date{}
+% !TeX program = xelatex
+% !TeX encoding = UTF-8
+\documentclass[UTF8,a4paper,12pt,fontset=fandol]{ctexart}
+
+% --- 页面与字体：沿用原稿版式 ---
+\usepackage[left=2.5cm,right=2.5cm,top=3cm,bottom=3cm]{geometry}
+\usepackage{fontspec}
+\usepackage{lmodern}
+\usepackage{setspace}
+\setstretch{1.25}
+
+% --- 数学、插图与表格 ---
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\graphicspath{{figure/}}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{booktabs,array,tabularx,makecell,longtable}
+\usepackage{enumitem}
+\setlist{itemsep=0.2em,topsep=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlength{\emergencystretch}{2em}
+
+% --- 文献：论文、技术文档与开源项目均在此统一管理 ---
+\usepackage[
+  backend=biber,
+  style=numeric,
+  sorting=none,
+  giveninits=true,
+  maxbibnames=99,
+  doi=true,
+  url=true,
+  isbn=false,
+  eprint=false
+]{biblatex}
+\addbibresource{references.bib}
+\setlength{\bibitemsep}{0.45\baselineskip}
+\AtBeginBibliography{\small\setstretch{1.1}}
+\DeclareFieldFormat{url}{\url{#1}}
+
+% --- 封面信息：姓名宏仅存姓名，避免原来的长空格撑破表格 ---
+\newcommand{\ReportTitle}{基于 AUP-ZU3 的单人姿态估计系统}
+\newcommand{\MemberOne}{秦振航}
+\newcommand{\MemberTwo}{李欣然}
+\newcommand{\ReportDate}{\today}
+\newcommand{\LiteratureCutoff}{2026-10-26}
+
+% --- 超链接与目录 ---
+\usepackage{xcolor}
+\usepackage[colorlinks=true,allcolors=blue]{hyperref}
+\setcounter{tocdepth}{2}
+\setcounter{secnumdepth}{3}
+\Urlmuskip=0mu plus 1mu
+
+\newcommand{\CoverLogo}{\includegraphics[width=0.7\textwidth,keepaspectratio]{figure/logo.png}}
+% 正式插图保存为 figure/<图名>.pdf，编译时自动替换留白。
+\newcommand{\draftfigure}[4]{%
+  \begin{figure}[H]
+    \centering
+    \IfFileExists{figure/#1.pdf}{\includegraphics[width=.94\linewidth,height=#2,keepaspectratio]{figure/#1.pdf}}%
+      {\fbox{\rule{0pt}{#2}\rule{.92\linewidth}{0pt}}}
+    \caption{#3}\label{fig:#4}
+  \end{figure}}
+
 \begin{document}
-\maketitle
-\section{网络训练与量化}
-系统使用 LightPose 主干和单尺度 SimCC 坐标头。网络输入高 256、宽 192，
-权重与输入激活采用 8 位量化。训练端负责模型验证及 QONNX 导出。
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+  \thispagestyle{empty}
+  \setstretch{1}
+  \centering
+  \vspace*{0.8cm}
+  \CoverLogo\par
+  \vspace{1cm}
+  \rule{\textwidth}{1.5pt}\par
+  \vspace{0.5cm}
+  {\fontsize{26pt}{34pt}\selectfont\bfseries \ReportTitle\par}
+  \vspace{0.5cm}
+  \rule{\textwidth}{0.5pt}\par
+  \vspace{0.5cm}
+  {\large Embedded Systems Project Report\par}
+  \vfill
+  \begin{flushright}
+    \large
+    \renewcommand{\arraystretch}{1.6}
+    \begin{tabular}{rl}
+      \textbf{小组成员：} & \MemberOne \\
+                         & \MemberTwo
+    \end{tabular}
+    \par\vspace{0.6cm}
+    {\large \ReportDate\par}
+  \end{flushright}
+\end{titlepage}
+
+% --- 摘要与目录：前置部分使用罗马页码 ---
+\clearpage
+\pagenumbering{Roman}
+\hypersetup{pageanchor=true}
+\phantomsection
+\section*{摘要}
+\addcontentsline{toc}{section}{摘要}
+本文介绍在 AUP-ZU3 上实现的单人姿态估计系统。ARM 负责摄像头配置、图像预处理与结果解码，FPGA 执行 W8A8 LightPose 主干和 SimCC 坐标头。两端通过 DDR 交换输入、特征与结果，并用帧号对应原图和骨架。全 W8A8 训练记录在 COCO 真值人框上达到 46.72 AP。布局布线后的整板设计使用 30,839 个 LUT、132.5 个块 RAM 和 239 个 DSP，建立与保持时序均满足约束。
+\par\vspace{0.6em}
+\noindent\textbf{关键词：}人体姿态估计；量化感知训练；FPGA；SimCC；软硬件协同设计
+\clearpage
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+\part{姿态估计模型}
+\section{姿态估计网络}
+本项目采用自顶向下的二维人体姿态估计方法。给定一幅图像及其中一人的区域，网络预测 COCO 定义的 17 个关键点，包括鼻、眼、耳以及四肢关节。训练和验证时，人体框来自标注；摄像头演示时，人体区域由取景或裁剪窗口确定。两种情况下，网络解决的都是框内人体的关键点定位问题。
+
+\subsection{Simple Baseline 与 LightPose 的热图结构}
+Xiao 等提出的 Simple Baseline 将单人姿态估计分为特征提取和关键点定位两部分\cite{simplebaseline}。以高 $256$、宽 $192$ 的输入为例，ResNet 主干经过五次二倍下采样，输出空间尺寸为 $8\times6$ 的深层特征。定位头串联三层步幅为 2 的 $4\times4$ 转置卷积，每层后接批归一化和 ReLU，特征图依次扩大到 $16\times12$、$32\times24$ 和 $64\times48$。最后一层 $1\times1$ 卷积输出 17 张热图，每张对应一个关键点。
+
+训练时，以标注位置为中心生成二维高斯热图，用均方误差监督网络输出。推理时，热图峰值给出关节的位置，再根据人体框的裁剪变换还原为原图坐标。这种表示保留了关节在二维平面上的响应分布，定位头也需要逐级生成并处理较高分辨率的特征图。
+
+原 iPose3 报告在这一框架上设计了 LightPose V2。主干换用通道宽度系数为 $0.5$ 的改进 MobileNet V2，以逐点卷积混合通道、以逐通道卷积提取空间特征；定位头仍通过转置卷积上采样并预测热图。本项目沿用这条轻量主干，将改动集中在关键点的输出表示上。图~\ref{fig:heatmap-baselines} 对照两种热图网络的主干与定位头。
+% 绘图说明：上下两行共享人体裁剪输入和热图输出；分别标出 ResNet、改进 MobileNet V2 及各自的上采样头。
+\draftfigure{heatmap-baselines}{4.4cm}{Simple Baseline 与原 LightPose V2 热图网络结构对照}{heatmap-baselines}
+
+\subsection{SimCC 坐标分类头}
+SimCC 将一个关键点的位置分解为横坐标和纵坐标两个分类任务\cite{simcc}。设人体裁剪图宽为 $W$、高为 $H$，每个输入像素沿一个轴划分为 $k$ 个坐标区间。对第 $j$ 个关节，模型分别输出长度为 $kW$ 和 $kH$ 的分数向量 $s_j^x$、$s_j^y$。解码时分别寻找两组分数的最大值，在裁剪图中得到
+\[
+ (\hat{x}_j,\hat{y}_j)=
+ \left(\frac{\arg\max_u s_j^x(u)}{k},\;
+       \frac{\arg\max_v s_j^y(v)}{k}\right).
+\]
+$k$ 决定可表示的坐标间隔。例如 $k=1$ 时，每个类别对应裁剪图上的一个像素位置；$k=2$ 时，类别间隔为半个像素。实际定位误差还取决于主干保留的空间信息和模型对正确类别的判别能力。
+
+对于 $256\times192$ 的输入，Simple Baseline 的每个关节输出 $64\times48=3{,}072$ 个热图分数，本项目的 $k=1$ 坐标头输出 $192+256=448$ 个分数。分别对两个轴分类，使模型可以从低分辨率特征直接学习坐标，同时省去三次上采样。这一比较衡量的是输出规模，定位精度由验证集实验衡量。图~\ref{fig:simcc-axes} 以同一手腕为例说明两种表示如何解码。
+% 绘图说明：左侧标出手腕热图峰值；右侧画两条独立分数曲线，横轴分别为 x 和 y 的类别索引，标峰值并映回裁剪图。
+\draftfigure{simcc-axes}{5cm}{同一关节的二维热图与 SimCC 横、纵坐标分布}{simcc-axes}
+
+\subsection{最终采用的单尺度 LightPose--SimCC}
+验证时，将真值人体框调整至 $3:4$ 的宽高比，按 $1.25$ 倍扩展后双线性采样为 $256\times192$ 的 RGB 图像。通道像素 $p$ 经 $(p-128)/128$ 归一化后送入主干。表~\ref{tab:lightpose-architecture} 列出一次单人推理的特征尺寸。主干使用通道扩展倍数为 6 的倒残差块，按阶段调整输出通道数和下采样步幅，最后得到 $160\times8\times6$ 的特征。图~\ref{fig:lightpose-simcc} 给出了从人体裁剪到 17 个坐标对的数据流。
+% 绘图说明：按实际前向路径画主干六阶段、160×8×6、逐点卷积、17×48、共享线性层、192 与 256 两段分数以及逐轴取峰值。
+\draftfigure{lightpose-simcc}{5cm}{单尺度 LightPose--SimCC 的主干、关节投影与坐标解码}{lightpose-simcc}
+\begin{table}[htbp]
+\centering
+\caption{单尺度 LightPose--SimCC 的网络结构（输入、特征尺寸按通道、高、宽排列）}\label{tab:lightpose-architecture}
+\begin{tabular}{llr}\toprule
+阶段 & 运算 & 输出尺寸 \\ \midrule
+输入 & 单人人体裁剪 & $3\times256\times192$ \\
+前端 & 步幅 2 卷积、逐通道卷积、逐点投影 & $8\times128\times96$ \\
+主干 1 & 倒残差块 $\times2$ & $16\times64\times48$ \\
+主干 2 & 倒残差块 $\times3$ & $16\times32\times24$ \\
+主干 3 & 倒残差块 $\times4$ & $32\times16\times12$ \\
+主干 4 & 倒残差块 $\times3$ & $48\times16\times12$ \\
+主干 5 & 倒残差块 $\times3$ & $80\times8\times6$ \\
+主干 6 & 倒残差块 $\times1$ & $160\times8\times6$ \\
+关节投影 & $1\times1$ 卷积 & $17\times8\times6$ \\
+坐标分类 & 按关节展平，共享线性映射 & $17\times448$ \\ \bottomrule
+\end{tabular}
+\end{table}
+
+坐标头仅接收主干最后一级特征。$1\times1$ 卷积将 160 个通道投影成 17 张关节特征图，每张图的 $8\times6$ 个响应展平为长度 48 的向量。17 个关节共用同一个无偏置线性层，将各自的向量映射为 448 个分数。前 192 项预测横坐标，后 256 项预测纵坐标；解码时两个轴各自取峰值。该头的权重数为 $160\times17+48\times448=24{,}224$。板端解码这 $17\times448$ 个分数后，利用裁剪的逆变换将骨架画回原图。
+
+\section{量化感知训练}
+为了在保留关键点定位能力的同时使用 8 位权重与激活，本项目在上位机的 PyTorch 环境中使用 Brevitas 进行量化感知训练（quantization-aware training，QAT）。Brevitas 提供量化层和模型导出接口；训练结束后，QONNX 保存网络结构及量化规则，供 FINN 读取并开展硬件转换实验\footnote{Brevitas 项目见 \url{https://github.com/Xilinx/brevitas}；FINN 对 QONNX 的处理流程见 \url{https://finn.readthedocs.io/en/latest/brevitas_export.html}。}。图~\ref{fig:qat-flow} 给出本项目从已有热图模型权重到可验证量化模型的训练路径。
+% 绘图说明：从预训练 LightPose 分出“主干权重”，与“新建 SimCC 头”汇合；COCO 人体裁剪进入 W8A8 模型，关键点标注进入双轴交叉熵。用回箭头标出 Adam 更新；验证损失最低的权重单独连到 QONNX 导出，再分出软件验证和 FINN 转换两个下游用途。
+\draftfigure{qat-flow}{4.6cm}{LightPose--SimCC 的量化训练、权重选择与 QONNX 导出流程}{qat-flow}
+
+\subsection{预训练权重与量化层初始化}
+当前配置采用直接 QAT。首次训练时，从已有 LightPose 热图模型中提取主干权重，坐标头的关节投影与线性分类层重新初始化。随后，主干和关节投影中的卷积替换为 Brevitas 的 \texttt{QuantConv2d}，共享坐标分类层替换为 \texttt{QuantLinear}。替换时继承各层当前的浮点权重，并为权重与层输入分别设置 8 位量化。这里的 W8A8 描述参与卷积和线性运算的权重、输入激活位宽；坐标头最后仍输出 $17\times448$ 个可供损失计算和峰值解码的分数。
+
+\subsection{前向模拟量化与参数更新}
+设 $v$ 是某个待量化的权重或激活值，$s$ 为量化尺度。在零点为 0 时，先将 $v$ 映射到整数码 $q$，再用其对应的值 $\tilde v$ 参与前向运算：
+\[
+q=\operatorname{clip}\!\left(\operatorname{round}(v/s),\,q_{\min},\,q_{\max}\right),
+\qquad \tilde v=sq .
+\]
+其中 $q_{\min}$ 和 $q_{\max}$ 是该量化器允许的码值上下界。以网络输入为例，像素 $p$ 的归一化值为 $(p-128)/128$，在部署输入尺度 $1/128$ 下对应整数码 $p-128$。例如像素 200 对应整数码 72。中间层使用各自的量化尺度。图~\ref{fig:qat-layer} 以一个卷积层为例说明量化发生的位置。
+
+% 绘图说明：两路输入分别画“浮点权重→权重量化”和“输入特征→激活量化”，在卷积处汇合；旁边放大一条量化阶梯，标出尺度 s、舍入和两端饱和。虚线反向箭头指向可更新的浮点权重。
+\draftfigure{qat-layer}{4.3cm}{卷积层前向传播中的权重与输入激活量化}{qat-layer}
+
+每个训练批次同时提供人体裁剪图和关键点坐标。对于单尺度 $k=1$ 模型，当前配置将横、纵坐标作为离散类别，分别计算交叉熵，再对两个轴和掩码选中的有效关节取平均。前向传播使用模拟量化后的权重和激活，损失因而包含舍入与饱和对定位的影响。反向传播通过直通估计近似传递舍入操作的梯度，Adam 据此更新浮点权重；下一批次再用更新后的权重计算量化值。当前配置的批大小为 128，初始学习率为 $10^{-3}$，训练上限为 120 轮。
+
+\subsection{权重选择与导出验证}
+每轮训练后在验证集计算同一坐标分类损失。脚本将验证损失最低的权重保存为 \texttt{pose.pt}，并在连续 8 轮未改善时提前停止。导出时以推理模式加载所选权重，通过 Brevitas 生成含量化节点的 QONNX 模型。脚本将同一组固定随机像素分别输入 PyTorch 量化模型与 QONNX 执行器，逐元素比较 $17\times448$ 个坐标分数（绝对容差 $10^{-5}$、相对容差 $10^{-4}$），并保存输入与参考输出。这一步检查导出前后的数值一致性；人体关键点的定位精度另由下一节的 COCO 验证结果衡量。
+
+\section{训练结果与模型选择}
+表~\ref{tab:pose-model-ap} 汇总开发过程中输入统一为 $256\times192$ 且配置可辨认的七组实验。各模型均在 COCO val2017 的 6,352 个真值人框上评估。AP 为关键点相似度（OKS）阈值从 0.50 至 0.95、间隔 0.05 时的平均精度；AP50 和 AP75 分别采用单一阈值 0.50 和 0.75。三项指标均乘以 100，取自各次训练保存的上位机验证记录。各次实验的训练权重、解码方式或数值精度有所不同，表中差距反映各方案实际取得的结果，单项改动的影响仍需控制变量实验确定。
+
+\begin{table}[H]
+\centering\small
+\caption{不同姿态估计网络在 COCO val2017 真值人框上的关键点精度}\label{tab:pose-model-ap}
+\begin{tabularx}{\linewidth}{@{}Xcrrr@{}}\toprule
+模型与实验设置 & 精度格式 & AP & AP50 & AP75 \\ \midrule
+% lightpose_w8a8_in8_256x192/evaluation/val_metrics.json
+LightPose 热图头 & W8A8 & 52.78 & 82.73 & 57.73 \\
+% wider_naive_litehrnet18_fp32_256x192/evaluation/val_metrics.json
+Wider Naive Lite-HRNet-18 热图头 & FP32 & 56.97 & 84.85 & 62.43 \\
+% cspnext_simcc_fp32_256x192/evaluation/val_metrics.json
+CSPNeXt 轻量主干 + SimCC & FP32 & 37.40 & 68.68 & 36.36 \\
+% lightpose_simcc_fp32_256x192_os16/evaluation/val_metrics.json
+LightPose--SimCC，主干输出步幅 16 & FP32 & 41.12 & 73.47 & 41.35 \\
+% lightpose_simcc_fp32_256x192_fuse16_gauss2/evaluation/val_metrics.json
+LightPose--SimCC，融合步幅 16 特征，高斯标签 & FP32 & 39.73 & 70.63 & 39.32 \\
+% lightpose_simcc_fp32_256x192_paper_k2/evaluation/val_metrics.json
+LightPose--SimCC，分轴分类头，$k=2$ & FP32 & 38.75 & 69.07 & 38.65 \\
+% lightpose_simcc_w8a8_in8_head_w8a8_256x192/evaluation/val_metrics.json
+LightPose--SimCC，单尺度，$k=1$（选用） & W8A8 & 46.72 & 76.74 & 49.42 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Wider Naive Lite-HRNet-18 浮点模型的 AP 最高，为 56.97。两组 W8A8 实验中，LightPose 热图模型达到 52.78 AP，领先单尺度 SimCC 约 6.07 个百分点（按未取整的指标计算）。在更严格的 OKS 阈值 0.75 下，两者的精度分别为 57.73 和 49.42。其余四组 SimCC 实验的 AP 在 37.40 至 41.12 之间，本次尝试中，增大主干特征分辨率、融合特征或细分坐标区间的方案均未取得更高的验证 AP。
+
+项目最终选用单尺度 W8A8 LightPose--SimCC，用于完成 AUP-ZU3 上从单人裁剪到骨架输出的整板实现。选择该结构的主要依据是定位头的计算路径和输出规模。热图头需经过三级转置卷积上采样，并产生 $17\times64\times48=52{,}224$ 个分数；所选坐标头直接读取主干末端的 $8\times6$ 特征，经关节投影和共享线性层输出 $17\times448=7{,}616$ 个分数，输出元素数减少约 $85.4\%$。这使 PS 可以直接对横、纵两段分数取峰值，PL 也无需实现热图头的三级上采样。该结构已有对应的量化权重、QONNX 导出和整板实现。表中的 46.72 AP 是其训练端基线，板端完整验证集 AP 仍待同口径测量。图~\ref{fig:val-poses} 预留了同一人体框中标注与预测的可视化对照。
+% 绘图说明：选择定位较准和有明显偏差的样例；每列给同一人体框的标注和预测，共用裁剪和连线规则，标出遮挡或偏差关节。
+\draftfigure{val-poses}{5cm}{COCO 验证集人体裁剪中的标注关键点与 W8A8 模型预测}{val-poses}
+
+\clearpage
+\part{板端软硬件实现}
 \section{硬件部署}
-HLS 计算核心执行网络运算。Vivado 整板工程将核心与处理系统、
-摄像头采集和 DMA 相连，通过 DDR 交换输入与输出。
+\subsection{计算核心与 DDR}
+当前整板设计采用 Vitis HLS 核心 \texttt{pose\_round}。顶层在 DATAFLOW 区域调用前端卷积、主干后段和坐标头。摄像头图像的旋转与裁剪由 PS 完成。CPU 通过 AXI4-Lite 写入阶段使能和缓冲区地址，各阶段通过 AXI 主口读取特征与权重、写回中间特征或输出。部署权重文件含 488,560 个字节。头部将主干的 7,680 个特征值转换为 $17\times448$ 个单精度分数。
+
+硬件用整数累加完成卷积。普通重量化路径按通道乘以定点系数、加偏移、右移舍入并限幅；残差路径保留用于支路合并的中间精度。生成参数、HLS 实现和实际选用的构建变体均保存在 \texttt{hardware/hls/}。
+\subsection{布局布线结果}
+表~\ref{tab:util} 取自 \texttt{hardware/reports/board\_utilization.rpt}，统计范围覆盖整板设计。DSP 的利用率最高，其次为块 RAM。布线报告记录 67,837 条待布线网络全部完成；时序报告的最差建立裕量为 $+0.394$ ns，最差保持裕量为 $+0.010$ ns。摄像头到预览的延迟还包括采集等待、PS 预处理和 JPEG 编码，需单独计时。
+\begin{table}[ht]
+\centering
+\caption{AUP-ZU3 8 GB 整板设计资源利用率}\label{tab:util}
+\begin{tabular}{lrrr}\toprule
+资源 & 已用 & 可用 & 利用率 \\ \midrule
+LUT & 30,839 & 70,560 & 43.71\% \\
+寄存器 & 31,117 & 141,120 & 22.05\% \\
+块 RAM（36 Kb 等效块） & 132.5 & 216 & 61.34\% \\
+DSP & 239 & 360 & 66.39\% \\ \bottomrule
+\end{tabular}
+\end{table}
+
 \section{PS 板端算法}
-ARM 端处理摄像头图像、旋转、裁剪与缩放，提交推理并解码 17 个关键点。
-竖屏模式支持显示骨架和手机预览。背景差分、自动人体框和时序后处理属于后续工作。
+\subsection{采集与帧调度}
+OV5640 输出 $640\times480$ 的 RGB565 图像，PL 的 DVP 接收逻辑和 DMA 将原始帧写入 DDR。ARM 通过 OpenCV 将其转换为 RGB。竖屏模式将图像旋转 90 度并缩放至输入尺寸；横屏模式根据固定人体框执行仿射裁剪并保存逆变换。PS 将像素字节与 128 按位异或，以有符号 8 位格式写入输入槽，刷新缓存后启动加速器。
+ 
+程序用轮次和使能掩码管理双缓冲。第 0 轮只启动前端，第 1 轮启动前端与主干后段，第 2 轮起三级可分别处理三帧。在第 $t$ 轮取出的结果属于第 $t-2$ 帧。PS 将该帧原图与坐标逆变换配对保存，确保骨架画回对应画面。
+\subsection{解码、显示与测试范围}
+PS 在每个关节的横纵分数中分别取最大值位置，将坐标映射回显示图像，并用两个轴峰值中的较小值筛选可见点。板端服务提供 JPEG 预览，电脑通过 SSH 转发访问。运行入口为 \texttt{algorithm/start\_phone.sh}。后续验证需在同一批输入上比较软件与板端坐标，并分别记录网络吞吐和预览帧率。自动人体框和时序平滑属于后续功能。
+
+\section{总结}
+系统将坐标分类网络部署为前端、主干后段和坐标头三级计算流水，ARM 在推理期间准备下一帧，并保存输出帧对应的逆变换。现有整板时序报告支持当前约束下的硬件实现。下一步可用相同人框和解码程序复测板端 AP，并从摄像头采集到骨架显示分别记录单帧延迟和连续帧吞吐。
+\clearpage
+\printbibliography[heading=bibintoc,title={参考文献}]
 \end{document}
