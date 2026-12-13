@@ -4,7 +4,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LightPose · 实时姿态</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#111a21;color:#ecf1ef;font:16px "Noto Sans",system-ui,sans-serif}main{max-width:760px;margin:auto;padding:20px}h1{font-size:24px;margin:0 0 16px}nav{display:flex;gap:8px;margin-bottom:12px}button{font:inherit;background:#25343e;border:1px solid #52616a;border-radius:8px;color:inherit;padding:9px 15px}button[aria-pressed=true]{background:#b5ecd7;color:#10241c}#status{min-height:1.4em;color:#b5ecd7}#stage{position:relative;line-height:0}video,#board{display:block;width:100%;max-height:68vh;object-fit:contain}#stage video{max-height:none;height:auto}#box{position:absolute;border:3px solid #92f6ce;touch-action:none;cursor:move;box-shadow:0 0 0 1px #10241c inset}label{display:flex;align-items:center;gap:12px;margin:12px 0}input{flex:1}canvas{max-width:100%;border-radius:6px}h2{font-size:16px}[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0;background:#111a21;color:#ecf1ef;font:16px "Noto Sans",system-ui,sans-serif}main{max-width:760px;margin:auto;padding:20px}h1{font-size:24px;margin:0 0 16px}nav{display:flex;gap:8px;margin-bottom:12px}button{font:inherit;background:#25343e;border:1px solid #52616a;border-radius:8px;color:inherit;padding:9px 15px}button[aria-pressed=true]{background:#b5ecd7;color:#10241c}#status{min-height:1.4em;color:#b5ecd7}#board{display:block;width:100%;max-height:68vh;object-fit:contain}
+#stage{position:relative;line-height:0;margin:auto;overflow:hidden;border-radius:10px}
+video{display:block;width:100%;height:auto}
+#box{position:absolute;outline:2px solid #92f6ce;outline-offset:-2px;touch-action:none;cursor:move;box-shadow:0 0 0 100vmax #04121855}
+#result{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+label{display:flex;align-items:center;gap:12px;margin:12px 0}
+input{flex:1;min-width:0;accent-color:#92f6ce}
+[hidden]{display:none!important}
 details{margin-top:16px}summary{cursor:pointer;color:#b5ecd7}
 table{width:100%;font-variant-numeric:tabular-nums;text-align:left}
 td,th{padding:5px;border-bottom:1px solid #354650}td:last-child{color:#b5ecd7}
@@ -13,9 +20,10 @@ tr.filtered td{color:#adbcc6}
 <main><h1>LightPose 实时姿态</h1>
 <nav><button id="boardBtn">板载摄像头</button><button id="phoneBtn">手机摄像头</button></nav>
 <p id="status" role="status"></p><img id="board" alt="板载摄像头识别结果" hidden>
-<section id="mobile" hidden><div id="stage"><video playsinline autoplay muted></video><div id="box" aria-label="拖动裁剪框"></div></div>
+<section id="mobile" hidden><div id="stage"><video playsinline autoplay muted></video><div id="box" aria-label="拖动裁剪框">
+<canvas id="result" width="384" height="512" aria-hidden="true"></canvas></div></div>
 <label>裁剪范围<input id="size" type="range" min="20" max="100" value="75"></label>
-<h2>当前裁剪的识别结果</h2><canvas id="result" width="192" height="256"></canvas></section>
+</section>
 <details id="diagnostics" hidden><summary id="count"></summary>
 <table><thead><tr><th>关节</th><th>双轴峰值分数</th><th>显示状态</th></tr></thead>
 <tbody id="joints"></tbody></table></details></main>
@@ -25,6 +33,15 @@ const el = id => document.getElementById(id);
 const video = document.querySelector('video'), board = el('board'), box = el('box');
 const canvas = document.createElement('canvas'); canvas.width=192; canvas.height=256;
 const output=el('result').getContext('2d'), crop=canvas.getContext('2d');
+// The overlay fills the exact 3:4 region sent to the accelerator.
+output.scale(2,2);
+output.lineCap='round';
+let cropRevision=0, expiry;
+function clearPose(){
+    clearTimeout(expiry);
+    output.clearRect(0,0,192,256);
+    el('diagnostics').hidden=true;
+}
 const links=[[0,1],[0,2],[1,3],[2,4],[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
 let state, generation=0, frame=0, stream, timer, drag;
 let cx=.5, cy=.5;
@@ -69,7 +86,10 @@ function roi(){
     return {x,y,rw,rh,w,h};
 }
 function layout(){
-    if(!video.videoWidth)return;
+    ++cropRevision;
+    clearPose();
+    if(!video.videoWidth || !video.videoHeight)return;
+    el('stage').style.maxWidth=(68*video.videoWidth/video.videoHeight)+'dvh';
     const {x,y,rw,rh,w,h}=roi();
     Object.assign(box.style,{left:x/w*100+'%',top:y/h*100+'%',width:rw/w*100+'%',height:rh/h*100+'%'});
 }
@@ -84,12 +104,16 @@ box.onpointermove=e=>{
     cy=Math.max(0,Math.min(1,drag.cy+(e.clientY-drag.y)/video.clientHeight));layout();
 };
 box.onlostpointercapture=()=>{drag=null}; el('size').oninput=layout; video.onresize=layout;
+let frameUrl;
 function stop(){
     ++generation;clearTimeout(timer);
     el('diagnostics').hidden=true;
-    board.onload=board.onerror=null;board.removeAttribute('src');
+    board.hidden=true;
+    board.removeAttribute('src');
+    if(frameUrl)URL.revokeObjectURL(frameUrl);
+    frameUrl=null;
     if(stream)stream.getTracks().forEach(t=>t.stop());
-    stream=null;video.srcObject=null;output.clearRect(0,0,192,256);
+    stream=null;video.srcObject=null;drag=null;clearPose();
 }
 async function api(path,options){
     const response=await fetch(path,options), data=await response.json();
@@ -97,32 +121,80 @@ async function api(path,options){
     return data;
 }
 function draw(points,visible){
-    output.drawImage(canvas,0,0);output.strokeStyle='#ffe34a';output.lineWidth=2;
+    clearPose();
+    output.strokeStyle='#ffe34a';output.lineWidth=2;
     for(const [a,b] of links)if(visible[a]&&visible[b]){
         output.beginPath();output.moveTo(...points[a]);output.lineTo(...points[b]);output.stroke();
     }
+    output.strokeStyle='#10241c';output.lineWidth=.75;
     output.fillStyle='#85fa91';
-    points.forEach(([x,y],i)=>{if(visible[i]){output.beginPath();output.arc(x,y,2,0,2*Math.PI);output.fill()}});
+    points.forEach(([x,y],i)=>{if(visible[i]){output.beginPath();output.arc(x,y,2,0,2*Math.PI);output.fill();output.stroke()}});
 }
 async function upload(g){
     if(g!==generation)return;
     try{
         if(video.readyState>=2){
             const {x,y,rw,rh}=roi(), id=++frame;
+            const revision=cropRevision;
+            const captured=performance.now();
             crop.drawImage(video,x,y,rw,rh,0,0,192,256);
             const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.90));
             if(g!==generation)return;
             const region=[client,x,y,rw,rh].join(',');
             const r=await api('/api/frame',{method:'POST',headers:{'X-LightPose':'1','X-Frame':String(id),'X-Session':state.session,'X-Crop':region},body:jpeg});
             if(g!==generation)return;
-            if(r.frame===id&&r.session===state.session){draw(r.points,r.visible);showScores(r);el('status').textContent='识别帧 '+id}
+            const age=performance.now()-captured;
+            if(revision===cropRevision && r.frame===id && r.session===state.session){
+                if(age<1000){
+                    draw(r.points,r.visible);
+                    showScores(r);
+                    el('status').textContent='拖动取景框，让人物居中';
+                    expiry=setTimeout(clearPose,1000-age);
+                }else{
+                    clearPose();
+                    el('status').textContent='画面延迟过高，等待新结果';
+                }
+            }
         }
     }catch(e){
         if(g!==generation)return;
+        clearPose();
         el('status').textContent=e.message;
         if(e.status===409||e.status===503){stop();return}
     }
     if(g===generation)timer=setTimeout(()=>upload(g),100);
+}
+async function previewBoard(g, started){
+    if(g!==generation)return;
+    let delay=500;
+    try{
+        const response=await fetch('/frame.jpg?t='+Date.now(),{cache:'no-store'});
+        if(g!==generation)return;
+        if(response.status===503){
+            const seconds=Math.floor((performance.now()-started)/1000);
+            board.hidden=true;
+            el('status').textContent=frameUrl ? '画面中断，正在重试' :
+                seconds<25 ? '正在初始化板载摄像头，等待首帧（'+seconds+' 秒）' :
+                '超过 25 秒未收到首帧，请查看板端终端日志。正在重试';
+        }else{
+            if(!response.ok)throw new Error('HTTP '+response.status);
+            const blob=await response.blob();
+            if(g!==generation)return;
+            if(blob.type!=='image/jpeg')throw new Error('图像格式异常');
+            const previous=frameUrl;
+            frameUrl=URL.createObjectURL(blob);
+            board.src=frameUrl;
+            if(previous)URL.revokeObjectURL(previous);
+            board.hidden=false;
+            el('status').textContent='板载摄像头';
+            delay=100;
+        }
+    }catch(e){
+        if(g!==generation)return;
+        board.hidden=true;
+        el('status').textContent='预览连接异常，正在重试（'+e.message+'）';
+    }
+    if(g===generation)timer=setTimeout(()=>previewBoard(g,started),delay);
 }
 async function select(mode){
     if(mode==='phone'){
@@ -134,7 +206,7 @@ async function select(mode){
         }else if(!navigator.mediaDevices?.getUserMedia){
             reason='连接已受信任，但当前浏览器未提供摄像头接口。请用系统浏览器或 Chrome 打开。';
         }
-        if(reason){board.onload=board.onerror=null;clearTimeout(timer);el('status').textContent=reason;return}
+        if(reason){stop();el('status').textContent=reason;return}
     }
     stop();const g=generation;
     const buttons=[el('boardBtn'),el('phoneBtn')];buttons.forEach(b=>b.disabled=true);
@@ -147,11 +219,7 @@ async function select(mode){
         state=await api('/api/mode',{method:'POST',headers:{'X-LightPose':'1','Content-Type':'application/json'},body:JSON.stringify({mode,session:state.session})});
         buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(mode===['board','phone'][i])));
         if(mode==='board'){
-            board.hidden=false;
-            const poll=()=>{if(g===generation)board.src='/frame.jpg?t='+Date.now()};
-            board.onload=()=>{el('status').textContent='板载摄像头';timer=setTimeout(poll,100)};
-            board.onerror=()=>{el('status').textContent='等待板载画面，请检查摄像头或模式';timer=setTimeout(poll,500)};
-            poll();
+            previewBoard(g,performance.now());
             pollScores(g);
         }else{
             el('mobile').hidden=false;video.srcObject=stream;await video.play();layout();upload(g);
