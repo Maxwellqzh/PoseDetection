@@ -149,9 +149,38 @@ Lyu 等在 RTMDet 中以大核逐通道卷积扩大感受野\cite{rtmdet}。Jian
 
 \begin{figure}[H]
 \centering
+\renewcommand{\figurename}{Figure}
 \includegraphics[width=\linewidth]{figure/networks/lightpose-simcc.pdf}
-\caption{MobileNetV2 与 SimCC 网络结构。橙色表示关节投影和共享全连接层。}\label{fig:lightpose-simcc}
+\caption{MobileNetV2 Backbone and SimCC Head}\label{fig:lightpose-simcc}
 \end{figure}
+
+表~\ref{tab:backbone-stages} 列出了主干各阶段的配置。每个倒残差块先将输入通道数扩展至 6 倍，再进行逐通道卷积与逐点投影。各阶段仅首块采用表中步幅，其余块的步幅均为 1。第 4、6 阶段保持空间分辨率，仅增加输出通道数。
+
+\begin{table}[H]
+\centering
+\renewcommand{\tablename}{Table}
+\caption{MobileNetV2 Backbone Configuration}\label{tab:backbone-stages}
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llcccr@{}}
+\toprule
+Stage & Operator & Expansion & Repeats & Stride & Output ($C\times H\times W$) \\
+\midrule
+Input & RGB crop & --- & --- & --- & $3\times256\times192$ \\
+Stem & $3\times3$ Conv & --- & 1 & 2 & $16\times128\times96$ \\
+     & $3\times3$ Depthwise Conv & --- & 1 & 1 & $16\times128\times96$ \\
+     & $1\times1$ Pointwise Conv & --- & 1 & 1 & $8\times128\times96$ \\
+\midrule
+Stage 1 & Inverted Residual & 6 & 2 & 2 & $16\times64\times48$ \\
+Stage 2 & Inverted Residual & 6 & 3 & 2 & $16\times32\times24$ \\
+Stage 3 & Inverted Residual & 6 & 4 & 2 & $32\times16\times12$ \\
+Stage 4 & Inverted Residual & 6 & 3 & 1 & $48\times16\times12$ \\
+Stage 5 & Inverted Residual & 6 & 3 & 2 & $80\times8\times6$ \\
+Stage 6 & Inverted Residual & 6 & 1 & 1 & $160\times8\times6$ \\
+\bottomrule
+\end{tabular*}
+\end{table}
 
 定位头用 $1\times1$ 卷积将主干输出投影成 17 张关节特征图，再将每张图按行展平为长度 48 的向量。图~\ref{fig:simcc-axes} 中的两个分轴分类器在本项目中合并为一个无偏置全连接层，所有关节共用同一组权重。令 $F\in\mathbb{R}^{160\times48}$ 为展平后的主干特征，$P\in\mathbb{R}^{17\times160}$ 为关节投影矩阵，$U\in\mathbb{R}^{48\times448}$ 为分类矩阵，则
 \[
@@ -225,12 +254,26 @@ FP32 & 0.505 & 1.92 & 49.14 \\
 板载摄像头以约 20 帧/秒连续输入图像。若要跟上采集速度，流水线稳定后平均每 50 ms 就要输出一组关键点。为此，我们先后考察了两种计算资源分配方式。共享计算原型在板上完成了单帧推理，但处理速度过慢。FINN 逐层流水方案提高了层间并行度，却在综合阶段超出了器件容量。
 
 \paragraph{全网共用一套 HLS 引擎：能够上板，单帧延迟超出预算。}
-第一版使用自定义 HLS 顶层 \texttt{lightpose(float *mem)}。输入来自量化模型，板端按照预先生成的内存布局运行：PS 将权重和输入放入同一块连续的 DDR 缓冲区，将基地址写入控制寄存器，启动一次内核，完成后从约定偏移读出 $17\times448$ 个分数。算子依次使用同一套计算逻辑，层间结果通过内存传递。这与 FINN 逐层生成计算 IP 的硬件结构不同。W8A8 描述的是模型的权重和激活精度；本版部署接口以 32 位字存放数据。
+如图~\ref{fig:shared-hls} 所示，第一版使用自定义 HLS 顶层 \texttt{lightpose(float *mem)}。输入来自量化模型，板端按照预先生成的内存布局运行：PS 将权重和输入放入同一块连续的 DDR 缓冲区，将基地址写入控制寄存器，启动一次内核，完成后从约定偏移读出 $17\times448$ 个分数。图中左右两栏分别表示同一 DDR 的权重区和特征区。左栏的纵向箭头标明各层权重的访问顺序，绿色虚线表示读取当前层权重。中间各层表示同一引擎在不同时刻执行的任务。每次切换层时，引擎按该层的地址偏移从 DDR 读取权重和输入特征，完成计算后将输出写回 DDR。这与 FINN 逐层生成计算 IP 的硬件结构不同。W8A8 描述的是模型的权重和激活精度；本版部署接口以 32 位字存放数据。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=14.6cm]{figure/shared-hls.pdf}
+  \caption{共享 HLS 引擎的逐层权重加载与特征读写}
+  \label{fig:shared-hls}
+\end{figure}
 
 在滑雪人物整图样例上，板端与 HLS C 仿真的 7,616 个分数逐项一致，横、纵两轴共 34 个峰值位置全部相同。板端从启动内核到检测到完成约为 10.241 s，相当于串行调用时每秒处理 0.098 个人框。相对于 20 帧/秒输入所给的 50 ms 间隔，一次推理跨过约 205 个采集周期。该版只用到 24 个 DSP，却占用 293 个 BRAM18 等效块。共享算术单元减少了硬件副本，同时让后续层等待前一层写回。已有计时只覆盖整核，计算、访存和控制等待各自的耗时尚未分离。
 
 \paragraph{FINN 逐层数据流：提高了层间并行度，量化子系统已超出容量。}
-第二版采用 FINN 的逐层数据流架构\cite{finnr}。卷积窗口生成、矩阵向量计算和重量化分别映射为流式节点，相邻节点通过 FIFO 传递数据。这里的“展开”指不同层可以同时工作；层内仍通过 PE 和 SIMD 的折叠配置，让同一组电路分多拍处理输出通道和输入通道。降低并行度可以减少同拍所需的乘加器与存储读口，但各层的权重、阈值和缓冲仍须同时驻留。
+如图~\ref{fig:finn-stream} 所示，第二版采用 FINN 的逐层数据流架构\cite{finnr}。卷积窗口生成、矩阵向量计算和重量化分别映射为流式节点，相邻节点通过 FIFO 传递数据。本方案将权重存放在 DDR 中，绿色虚线表示各层所需权重的读取路径。中间特征经片上 FIFO 直接送入下一级，无需逐层写回 DDR。这里的“展开”指不同层可以同时工作；层内仍通过 PE 和 SIMD 的折叠配置，让同一组电路分多拍处理输出通道和输入通道。降低并行度可以减少同拍所需的乘加器与存储读口，但各层的量化电路、阈值表和层间 FIFO 仍占用片上资源。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=14.6cm]{figure/finn-stream.pdf}
+  \caption{FINN 逐层流水方案中的 DDR 权重读取与 FIFO 特征传递}
+  \label{fig:finn-stream}
+\end{figure}
 
 以 \texttt{Thresholding\_rtl\_46} 为例，该层有 480 个通道，每通道 127 个阈值，共 60,960 项。固定 PE 为 1，在相同接口和 100 MHz 约束下独立综合，原生阈值版占 116 个 LUT、442 个 FF 和 81 个 BRAM18；逐通道定点乘加、右移 22 位的 Q22 版占 34 个 LUT、37 个 FF、2 个 BRAM18 和 1 个 DSP。两版均能每拍接收一个元素。在整图及人框两组输入的 46,080 个输出码中，阈值版与 Linux QONNX 有 1 处不同，Q22 版有 14 处不同，后者均只差 1 码。这个实验验证了单层的存储收益与数值代价。
 
@@ -239,35 +282,71 @@ FP32 & 0.505 & 1.92 & 49.14 \\
 % 共享原型与 FINN 量化子系统：report/history/FPGA_DEPLOYMENT_REPORT.md 第 2、3 节。
 % 最终整板：hardware/reports/board_utilization.rpt；连续运行口径见本章整板性能小节。
 \begin{table}[H]
-\centering\small
-\caption{三种部署架构在 AUP-ZU3 上的资源记录与运行速度}\label{tab:pl-architecture-comparison}
-\begin{tabularx}{\linewidth}{@{}YrrrrY@{}}\toprule
-架构与统计范围 & LUT & FF & BRAM18 & DSP & 运行速度 \\ \midrule
-全网共享 HLS，已上板 & 9,521 & 9,257 & 293 & 24 & 核延迟 10.241 s/人框，约 0.098 帧/s \\
-FINN 逐层流水，仅 53 个量化节点 & 119,160 & 未记录 & 428 & 7 & 整网未上板，帧率未测 \\
-三级 HLS，最终整板 & 30,839 & 31,117 & 265 & 239 & 连续相机演示约 19 帧/s，平均约 53 ms 输出一帧 \\ \midrule
-器件容量 & 70,560 & 141,120 & 432 & 360 & \\ \bottomrule
-\end{tabularx}
+\centering
+\renewcommand{\tablename}{Table}
+\caption{Resource Utilization and Throughput on the AUP-ZU3}\label{tab:pl-architecture-comparison}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.16}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Architecture & LUT & FF & BRAM18 & DSP & FPS \\ \midrule
+Shared HLS & 9,521 (13.49\%) & 9,257 (6.56\%) & 293 (67.82\%) & 24 (6.67\%) & 0.098 \\
+FINN Quantizers & 119,160 (168.88\%) & --- & 428 (99.07\%) & 7 (1.94\%) & --- \\
+Three-Stage HLS & 30,839 (43.71\%) & 31,117 (22.05\%) & 265 (61.34\%) & 239 (66.39\%) & 19 \\
+\midrule
+Device Capacity & 70,560 & 141,120 & 432 & 360 & --- \\
+\bottomrule
+\end{tabular*}
 \end{table}
 
-表~\ref{tab:pl-architecture-comparison} 统一按 BRAM18 等效块计数，一个 BRAM36 折为两个 BRAM18。第一行取自早期板级记录，第二行是调整存储映射后的量化子系统综合值，第三行是最终整板布局布线结果。速度栏分别给出旧核的单帧调用耗时和新系统开启 JPEG 预览后的稳态吞吐，不能据此推算同口径的单帧加速比。最终版本在前端、主干和坐标头之间保留三套可同时工作的电路，在主干内部复用计算阵列；下一节说明三段如何通过 DDR 双缓冲处理不同帧。
+表~\ref{tab:pl-architecture-comparison} 统一按 BRAM18 等效块计数，一个 BRAM36 折为两个 BRAM18。第一行取自早期板级记录，第二行是调整存储映射后的量化子系统综合值，第三行是最终整板布局布线结果。共享 HLS 的帧率由单次内核耗时折算，三级 HLS 的帧率为开启 JPEG 预览时的实测稳态吞吐量，两者不能直接用于计算单帧加速比。最终版本在前端、主干和坐标头之间保留三套可同时工作的电路，在主干内部复用计算阵列；下一节说明三段如何通过 DDR 双缓冲处理不同帧。
 
 \subsection{三级流水架构与主干计算复用}\label{sec:three-stage}
 如图~\ref{fig:pose-core} 所示，本项目将网络划分为前端、主干和 SimCC 坐标头三个阶段。三段在 Vitis HLS 顶层函数 \texttt{pose\_round} 中通过 \texttt{DATAFLOW} 并发执行，综合后对外呈现为一个计算 IP。对同一帧，三段必须依次完成计算。对连续帧，前端处理新图像时，主干和坐标头可以同时处理前两帧的特征。主干内部的 16 个倒残差块则按顺序使用同一套计算阵列，避免为每层单独实例化卷积和量化电路。
 
-% 绘图说明：从左到右画前端的三个算子与两条 FIFO、主干的一组共享阵列及“重复 16 块”回路、SimCC 的两次投影。标出三段接口的张量尺寸、片上行缓存和残差支路；两处段间连线经过 DDR 双槽，权重用独立箭头送入各段。
-\draftfigure{pose-core}{5cm}{三级共享计算加速器及其片上、片外存储边界}{pose-core}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=14.6cm]{figure/pose-core.pdf}
+  \caption{三级流水在第 $t$ 轮的特征双缓冲与权重读取}
+  \label{fig:pose-core}
+\end{figure}
 
 \paragraph{前端的像素流水。}
 前端在三行像素缓存上形成卷积窗口，依次执行步幅为 2 的 RGB 卷积、逐通道卷积和逐点投影。三个算子通过片上 FIFO 传递像素特征，最后将 $128\times96\times8$ 个字节写入 DDR。行缓存使相邻窗口能够复用已经读入的像素。
 
 % 当前构建路径见 hardware/hls/variant.tcl 中的 POSE_FAST 及 fast_backbone.hpp。
 \paragraph{主干的块间复用。}
-每个倒残差块先用 $1\times1$ 卷积扩展通道，再作 $3\times3$ 逐通道卷积，最后通过 $1\times1$ 卷积投影到输出通道。两个逐点卷积共用一套阵列，每次向 16 路输出广播同一组 8 个输入，各路从独立的权重存储体读取 8 个系数并累加点积。逐通道卷积则同时处理 16 个通道。每个块开始时，控制逻辑根据层描述读取通道数、步幅、权重偏移和量化系数。切换到下一个块时重新装入所需参数，硬件连接保持不变。
+如图~\ref{fig:backbone-reuse}(a) 所示，每个倒残差块先用 $1\times1$ 卷积扩展通道，再作 $3\times3$ 逐通道卷积，最后通过 $1\times1$ 卷积投影到输出通道。当步幅为 1 且输入、输出通道数相同时，残差支路将输入与投影结果相加。
+
+如图~\ref{fig:backbone-reuse}(b) 所示，主干用同一套硬件顺序执行 16 个倒残差块。第一个块读取前端特征，此后每个块从片上缓存读取前一块的输出。控制逻辑根据块编号更新特征尺寸、通道数、步幅和残差开关，并装入对应的卷积权重与量化系数。阵列的连接和并行度保持不变，控制器通过调整循环次数适应不同的计算量。
+
+以头两个块为例，按高、宽、通道排列，第一个块的输入为 $128\times96\times8$，逐通道卷积的步幅为 2，输出经投影后为 $64\times48\times16$。第二个块直接使用这一结果，步幅改为 1，扩展通道数从 48 改为 96，投影后通道数仍为 16，因此可以启用残差连接。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=14.6cm]{figure/backbone-reuse.pdf}
+  \caption{倒残差块结构与主干计算阵列的分时复用}
+  \label{fig:backbone-reuse}
+\end{figure}
+
+\paragraph{卷积阵列与滑动窗口。}
+图~\ref{fig:conv-array} 展开了倒残差块内部的两种卷积电路。两者均有 16 路累加器，区别在于累加方向。逐点卷积在同一像素位置累加不同输入通道的贡献，逐通道卷积则在同一通道内累加相邻像素的贡献。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.98\linewidth]{figure/conv-array.pdf}
+  \caption{主干卷积阵列的数据通路。左图各路共享输入，右图同号位置的像素与权重配对。}
+  \label{fig:conv-array}
+\end{figure}
+
+\textbf{逐点卷积。}像素缓存每次取出 8 个通道值，广播至 16 路输出。每路从独立的权重存储体中读取一个 64 位字，拆出 8 个有符号权重，与输入逐项相乘并求和。每路累加器在第一组输入到达时从零开始，处理完全部输入通道后写出结果。HLS 通过 \texttt{ALLOCATION} 指令将 \texttt{matrix\_pixel} 限制为一个硬件实例。扩展卷积从权重缓存起始位置取数；当逐通道卷积的结果经量化后送回像素缓存，控制逻辑切换至投影权重的起始地址，更新通道数，再用同一阵列完成投影。
 
 以最后一个块的 $480\to160$ 投影为例，每个位置有 $160/16=10$ 组输出，每组需要累加 $480/8=60$ 组输入。整张 $8\times6$ 特征图共需 $48\times10\times60=28{,}800$ 次阵列迭代，对应 3,686,400 次乘加。此处计算的是循环迭代数，实际耗时还取决于权重装载、流水线启动和存储访问。
 
-片上存储也按数据的使用时间分配。第一个倒残差块扩展后的完整特征为 $128\times96\times48$，按 8 位存放需要 576 KiB。逐通道卷积每次只访问相邻三行，环形缓存因而只需保存 $3\times96\times48=13{,}824$ 字节。最后一次使用某行后，新行即可覆盖该行。块间另设 49,152 个 32 位元素的特征区，保留残差相加所需的精度。读写范围可能重叠时，控制逻辑错开源地址与目的地址。主干仅在段末将 $8\times6\times160$ 个字节写回 DDR。
+\textbf{逐通道卷积。}扩展结果按行写入环形缓存，行号对 3 取余确定存储位置。对每个输出像素，控制逻辑根据步幅定位窗口中心，按图~\ref{fig:conv-array}(b) 中的编号从左到右、从上到下访问 9 个位置，越界处补零。每次从两个存储体各读取 8 个通道值，与对应的 16 个权重相乘。各路独立累加，访问完位置 8 后得到 16 个卷积和。
+
+第一个倒残差块扩展后的完整特征为 $128\times96\times48$，按 8 位存放需要 576 KiB。环形缓存只需保存 $3\times96\times48=13{,}824$ 字节。最后一次使用某行后，新行即可覆盖该行。块间另设 49,152 个 32 位元素的特征区，保留残差相加所需的精度。读写范围可能重叠时，控制逻辑错开源地址与目的地址。主干仅在段末将 $8\times6\times160$ 个字节写回 DDR。
 
 \paragraph{坐标头的共享映射。}
 坐标头读取主干输出的 48 个空间位置，先将每个位置的 160 个通道投影为 17 个关节响应。每个关节的 48 个响应再经过同一组 $48\times448$ 的线性权重。整数累加结果乘以输出尺度，以单精度写回。每行前 192 项对应横轴，后 256 项对应纵轴，PS 据此分别求峰值。
@@ -278,7 +357,7 @@ FINN 逐层流水，仅 53 个量化节点 & 119,160 & 未记录 & 428 & 7 & 整
 寄存器 \texttt{mask} 的低三位从低到高分别使能前端、主干和坐标头。连续采集的前三轮依次写入 1、3、7。第一轮仅前端处理第 0 帧，第二轮主干开始读取第 0 帧的前端特征，第三轮坐标头才具备第 0 帧的输入。此后三段同时工作。手机单帧请求则依次写入 1、2、4，让同一帧顺序通过三段。
 
 \paragraph{AXI 主接口与段间双缓冲。}
-前端、主干和坐标头各有一个读接口和一个写接口。每段通过读接口获取输入特征及本段权重，通过写接口保存结果。六个接口经 SmartConnect 汇入 PS 的 HP0 端口，共享该端口带宽。表~\ref{tab:ddr-slots} 列出板载连续采集时的缓冲区。图~\ref{fig:lightpose-simcc} 以通道、高、宽标注尺寸，DDR 中则按高、宽、通道存放，使同一像素的各通道在地址上连续。
+前端、主干和坐标头各有一个读接口和一个写接口。每段通过读接口获取输入特征及本段权重，通过写接口保存结果。PS 在初始化时将 488,560 字节的 INT8 权重一次写入 DDR，并为三个权重端口配置相同的基地址。前端将卷积核读入片上缓存，主干按倒残差块依次装入扩展、逐通道和投影卷积的权重，坐标头读取关节投影和共享线性层的权重。图~\ref{fig:pose-core} 中的三条绿色虚线表示三段可分别按偏移读取同一 DDR 中的权重。主干从第 1 块到第 16 块依次执行，每块计算结束后，下一块权重覆盖片上缓存。权重区保持只读，无需随帧交换。六个接口经 SmartConnect 汇入 PS 的 HP0 端口，共享该端口带宽。表~\ref{tab:ddr-slots} 列出板载连续采集时的缓冲区。图~\ref{fig:lightpose-simcc} 以通道、高、宽标注尺寸，DDR 中则按高、宽、通道存放，使同一像素的各通道在地址上连续。
 
 \begin{table}[H]
 \centering\small
@@ -299,28 +378,83 @@ FINN 逐层流水，仅 53 个量化节点 & 119,160 & 未记录 & 428 & 7 & 整
 PS 在启动前刷新输入缓存，在计算完成后使输出缓存失效，再读取分数。由于 PS 在下一轮启动前取走结果，坐标分数只需一个输出区。帧号与原图的配对过程见第~\ref{sec:ps}~节。
 
 \subsection{批归一化折叠与整数重量化实现}
-为避免逐层保存大量阈值，计算阵列在卷积累加后按通道执行定点乘加、舍入与限幅。构建时，\texttt{prepare.py} 读取部署参数与算子调度表，将 52 组卷积权重和一组线性权重打包为 488,560 字节的 \texttt{weights.i8}，同时生成层描述和逐通道定点系数。权重在启动时由 PS 一次写入 DDR。对于普通卷积，设 $a_c$ 为通道 $c$ 的整数累加值，$s_x,s_w$ 为输入和权重尺度，推理时批归一化的增益、偏置为 $g_c,b_c$，下一层输入尺度为 $s_y$。将批归一化与输出尺度变换合并，可提前计算
-\[
- K_c=\operatorname{RNE}\!\left(2^{22}\frac{s_xs_wg_c}{s_y}\right),
- \qquad J_c=\operatorname{RNE}\!\left(2^{22}\frac{b_c}{s_y}\right).
-\]
-其中 $\operatorname{RNE}$ 表示舍入到最近整数，恰好位于中点时取偶数。运行时每个通道只需取出一对系数，按下式计算输出码
-\[
- q_c=\operatorname{clip}\!\left(
- \operatorname{RNE}\!\left(\frac{a_cK_c+J_c}{2^{22}}\right),L,U\right).
-\]
-普通有符号输出取 $L=-128,\ U=127$。包含 ReLU6 时，下限改为 0，上限取 127 与 $6/s_y$ 的舍入值中较小者。固定右移 22 位用于抵消系数预先放大的倍数，输出仍为 8 位。若舍入前的值接近半整数，系数近似仍可能使结果相差一个码值。
+卷积阵列输出的是多次整数乘加得到的累加值（Conv Sum）。如图~\ref{fig:requant-path} 所示，卷积后处理先对累加值进行逐通道缩放和偏置补偿，再根据卷积类型执行激活或残差相加。构建脚本 \texttt{prepare.py} 预先将批归一化的增益与偏置折叠到定点系数中，硬件按输出通道从 Scale Buffer 和 Bias Buffer 读取整数乘数 $M_0$ 和定点偏置 $\mathrm{Bias}$。
 
-倒残差块末端的投影需要与旁路处于同一数值尺度。实现时将投影系数按 $2^{34}$ 放大，乘加后舍入右移 18 位，保留 16 位小数。有旁路时先在该格式下完成加法，再于下一次使用特征时乘以定点化的尺度倒数，舍入右移 38 位并限幅。这样可以避免两条支路在相加前各自截断到 8 位。图~\ref{fig:requant-path} 对比两条路径的舍入位置。
-% 绘图说明：上支路画整数累加、乘 K 加 J、右移 22 位并按最近偶数舍入、限幅。下支路画投影乘加、右移 18 位、带 16 位小数的残差加法、片上特征区、乘尺度倒数、右移 38 位和限幅。标出系数由构建脚本离线生成。
-\draftfigure{requant-path}{4.6cm}{普通卷积和残差投影的定点运算与舍入位置}{requant-path}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=15.5cm]{figure/requant-path.pdf}
+  \caption{倒残差块的卷积后处理电路。红色为投影与残差通路，紫色为扩展和逐通道卷积的激活通路}
+  \label{fig:requant-path}
+\end{figure}
+
+\paragraph{缩放与舍入。}
+记输入激活和权重的整数码为 $Q_A$ 和 $Q_W$，对应的量化尺度为 $S_A$ 和 $S_W$。对一个输出通道，卷积累加值为 $\mathrm{ConvSum}=\sum_i Q_{A,i}Q_{W,i}$。设 $\mathrm{SHIFT}$ 为右移位数，图中乘法器、加法器和舍入移位模块依次实现
+\[
+ \mathrm{Out}=\operatorname{round}\!\left(
+ \frac{\mathrm{ConvSum}\times M_0+\mathrm{Bias}}{2^{\mathrm{SHIFT}}}\right).
+\]
+其中 $\operatorname{round}$ 表示舍入至最近整数，恰好位于两个整数中间时取偶数。两条通路使用各自的定点参数和移位位数。
+
+\paragraph{扩展与逐通道卷积。}
+设批归一化在当前通道上的变换为 $y=gx+b$，下一层输入尺度为 $S_{\mathrm{Out}}$。紫色通路取 $\mathrm{SHIFT}=22$，定点参数为
+\[
+ M_0=\operatorname{round}\!\left(2^{22}\frac{g S_W S_A}{S_{\mathrm{Out}}}\right),
+ \qquad
+ \mathrm{Bias}=\operatorname{round}\!\left(2^{22}\frac{b}{S_{\mathrm{Out}}}\right).
+\]
+ReLU6 模块将移位结果限制在 $0$ 至 $\min(127,\operatorname{round}(6/S_{\mathrm{Out}}))$ 之间，得到下一层使用的 8 位激活值。
+
+\paragraph{投影与残差相加。}
+红色通路需要先将投影结果与旁路特征对齐。乘数和偏置分别由 $gS_WS_A$ 和 $b$ 放大 $2^{34}$ 倍后舍入得到，乘加结果右移 18 位，保留 16 位小数。残差使能信号（Residual Flag）为 1 时，多路选择器输出投影结果与缓存特征之和；为 0 时，直接输出投影结果。该结果在块间缓存中保留小数位，送入下一块或写回主干输出时，再乘以定点化的尺度倒数 $\operatorname{round}(2^{22}/S_{\mathrm{Out}})$，舍入右移 38 位并限幅为 INT8。
 
 \subsection{摄像头采集接口与显示通路}
-OV5640 经 J3 排针输出 8 位并行数据、像素时钟 PCLK、帧同步 VSYNC 和行有效 HREF。PS 通过 AXI GPIO 控制复位、掉电和 SCCB 配置线。接收模块在新帧边界接受采集请求，在有效行内将先后到达的高、低字节拼成一个 RGB565 像素。深度为 2,048 的异步 FIFO 将像素及帧尾标志从 PCLK 域送入 100 MHz AXI 时钟域。最后一个像素附带 \texttt{TLAST}，DMA 的 S2MM 通道将一帧 $640\times480\times2=614{,}400$ 字节写入目标地址。
+\textbf{传感器配置。}如图~\ref{fig:board-peripherals} 所示，OV5640 模组通过杜邦线接入 AUP-ZU3 的 J3 排针。ARM 通过 AXI GPIO 控制掉电与复位，并通过 SCCB 读取芯片标识 \texttt{0x5640}。驱动写入初始化表后，将输出窗口设为 $640\times480$，采用 RGB565 格式。表~\ref{tab:camera-config} 列出覆盖初始化值后的工作参数。
 
-摄像头 DMA 通过 HP1 端口将图像写入原始帧槽，与计算 IP 的 HP0 通路分开。两个端口最终访问同一 DDR，连续采集和推理仍会竞争存储带宽。显示端由 PS 在原图上绘制骨架，经板载 Mini DisplayPort 输出；竖屏实时模式使用桌面窗口，还可将同一标注画面编码为 JPEG 供手机预览。
-% 绘图说明：左图放 OV5640、J3、Mini DP 与显示器的实物连线；右图截取 Vivado 外围框图，标出 capture 的异步 FIFO、camera_dma 的 S2MM→HP1、pose_net 的六个主口→HP0。分别标记 PCLK 和 pl_clk0，突出相机数据不经过推理 IP 即可落入 DDR。
-\draftfigure{board-peripherals}{4.7cm}{摄像头接入、跨时钟域采集和整板外围互连}{board-peripherals}
+\begin{figure}[H]
+\centering
+\begin{subfigure}[c]{.26\linewidth}
+\centering
+\includegraphics[height=5.95cm]{figure/ov5640-j3.png}
+\caption{OV5640 与 J3 接线}
+\end{subfigure}\hfill
+\begin{subfigure}[c]{.73\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figure/board-peripherals.pdf}
+\caption{配置、像素采集与帧缓存通路}
+\end{subfigure}
+\caption{OV5640 实物连接与板端采集电路}
+\label{fig:board-peripherals}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\caption{OV5640 工作参数与寄存器设置}\label{tab:camera-config}
+\begin{tabular*}{.96\linewidth}{@{\extracolsep{\fill}}lllr@{}}
+\toprule
+Parameter & Register (hex) & Value (hex) & Setting \\
+\midrule
+Output width & 3808--3809 & 0280 & 640 pixels \\
+Output height & 380A--380B & 01E0 & 480 lines \\
+Pixel format & 4300 & 61 & RGB565 \\
+Line length (HTS) & 380C--380D & 08C0 & 2240 cycles \\
+Frame length (VTS) & 380E--380F & 042F & 1071 lines \\
+Test pattern & 503D & 00 & Off \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+按采集程序采用的 48 MHz 传感器时序时钟估算，帧率为 $48\,000\,000/(2240\times1071)\approx20.01$ 帧/秒。行长和帧长包含消隐区，DMA 只搬运有效像素。按每秒 20 帧计算，原始图像的写入带宽约为 $12.29$ MB/s。
+
+\textbf{帧同步与像素拼接。}PS 先设置 DMA 目标地址和传输长度，再翻转采集请求位。接收电路在 PCLK 上升沿检测到 VSYNC 由高变低时检查请求，确保从新帧开始采集。图~\ref{fig:dvp-timing} 展示了有效行起始处的字节顺序。HREF 为高时，接收电路先锁存高字节 $H_i$，下一拍将其与低字节 $L_i$ 拼成 $P_i=256H_i+L_i$，同时写入 FIFO。若行尾存在未配对的字节或有效像素数不等于 640，接收电路标记该帧异常。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.98\linewidth]{figure/dvp-timing.pdf}
+\caption{DVP 接收与 FIFO 写入时序示意（依据 RTL 绘制，消隐区已缩短）}
+\label{fig:dvp-timing}
+\end{figure}
+
+\textbf{跨时钟域与显示。}异步 FIFO 的深度为 2048，每项保存 16 位像素和 1 位帧尾标志。写端使用 PCLK，读端工作在 100 MHz AXI 时钟域。最后一个像素对应的帧尾标志驱动 AXI4-Stream 的 \texttt{TLAST}。AXI DMA 的 S2MM 通道将 16 位像素流合并为 64 位存储器写数据，经 HP1 向 DDR 写入一帧 $640\times480\times2=614{,}400$ 字节。推理加速器使用 HP0，两个端口共享 DDR 带宽。PS 将解码后的骨架叠加到对应画面，通过 Mini DisplayPort 输出，也可将标注图编码为 JPEG 供网页预览。
 
 \subsection{整板资源、时序与运行性能}
 Vitis HLS 2024.2 以 10 ns 为目标时钟周期，将 \texttt{pose\_round} 综合为 Verilog IP。Vivado 将该 IP 与采集、DMA、互连和处理系统集成，完成布局布线后导出 \texttt{pose3.bit} 和 \texttt{pose3.hwh}。前者配置 PL，后者向 PYNQ 提供外设和地址信息。层描述与定点系数在综合时已固化，更新模型时需要核对这些常量与 \texttt{weights.i8} 是否配套。
@@ -329,26 +463,58 @@ Vitis HLS 2024.2 以 10 ns 为目标时钟周期，将 \texttt{pose\_round} 综�
 % 数据来源：hardware/reports/board_utilization.rpt、board_route.rpt、board_timing.rpt。
 \begin{table}[H]
 \centering
-\caption{AUP-ZU3 8 GB 整板设计布局布线后的资源利用率}\label{tab:util}
-\begin{tabular}{lrrr}\toprule
-资源 & 已用 & 可用 & 利用率 \\ \midrule
+\renewcommand{\tablename}{Table}
+\caption{Post-Route Resource Utilization on the AUP-ZU3}\label{tab:util}
+\small
+\renewcommand{\arraystretch}{1.16}
+\begin{tabular*}{.94\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Resource & Used & Available & Utilization \\ \midrule
 LUT & 30,839 & 70,560 & 43.71\% \\
-寄存器 & 31,117 & 141,120 & 22.05\% \\
-块 RAM（36 Kb 等效块） & 132.5 & 216 & 61.34\% \\
-DSP & 239 & 360 & 66.39\% \\ \bottomrule
-\end{tabular}
+FF & 31,117 & 141,120 & 22.05\% \\
+BRAM (36 Kb) & 132.5 & 216 & 61.34\% \\
+DSP & 239 & 360 & 66.39\% \\
+\bottomrule
+\end{tabular*}
 \end{table}
 
-67,837 条待布线网络全部完成，布线错误为零。整板最差建立裕量为 $+0.394$ ns，出现在按 50 MHz 约束的摄像头像素时钟域。100 MHz 计算时钟域的建立裕量为 $+1.959$ ns，保持裕量为 $+0.010$ ns；两个时钟域均满足所施加的约束。
+Vivado 完成了全部 67,837 条待布线网络的布线，布线错误为零。表~\ref{tab:board-timing} 列出了两个时钟域内的静态时序结果。摄像头接口的 50 MHz 是对输入引脚 PCLK 施加的时序约束，前文估算帧率使用的 48 MHz 则是传感器内部的时序时钟。
+
+\begin{table}[H]
+\centering
+\renewcommand{\tablename}{Table}
+\caption{Post-Route Timing Summary by Clock Domain}\label{tab:board-timing}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.16}
+\begin{tabular*}{.94\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+Clock & Frequency & Period & WNS & TNS & WHS & THS \\
+ & (MHz) & (ns) & (ns) & (ns) & (ns) & (ns) \\
+\midrule
+\texttt{cam\_pclk} & 50 & 20.000 & $+0.394$ & 0.000 & $+0.041$ & 0.000 \\
+\texttt{clk\_pl\_0} & 100 & 10.000 & $+1.959$ & 0.000 & $+0.010$ & 0.000 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+整板最小建立裕量（WNS）为 $+0.394$ ns，位于摄像头接口；最小保持裕量（WHS）为 $+0.010$ ns，位于计算时钟域。建立和保持检查的总负裕量（TNS、THS）均为零，所有已施加的时序约束均得到满足。
 
 \paragraph{计算延迟与连续吞吐。}
 HLS 报告对坐标头给出的最大延迟估计为 2,647,461 拍，按 100 MHz 折合 26.475 ms；前端、主干和顶层没有静态延迟上界数值。三级处理不同帧时，稳态输出间隔受最慢一级、DDR 仲裁和 PS 调度共同限制，单帧从采集到显示还需经历流水线填充。
 
-图~\ref{fig:board-performance} 给出流水线从启动到稳定输出的过程。第 0 帧需要经过三轮计算才得到坐标，流水线填满后每轮可输出一帧。有限帧采集结束时还需要两轮排空在途特征。因此，评估连续视频处理能力时应比较稳态输出间隔与摄像头的帧间隔，不能直接用单个阶段的延迟推算整板帧率。
+图~\ref{fig:board-performance} 以连续五帧为例，F0 至 F4 表示帧号，R0 至 R6 表示调度轮次。每轮由 PS 启动一次计算 IP，等待本轮使能的阶段完成后再取回有效结果。一次调度跨越多个硬件时钟周期，各轮耗时可以不同。
+
+沿绿色箭头看，第 0 帧（F0）在初始化时完成采集与预处理，随后在 R0、R1、R2 依次经过前端、主干和坐标头。竖看紫色虚线框内的 R2，三级电路同时处理 F2、F1 和 F0。此时 PS 准备 F3，待本轮计算完成后解码 F0。掩码从高位到低位依次控制坐标头、主干和前端，\texttt{111} 表示三级全部启用。流水线填满后每轮可输出一帧，最后一帧进入前端后还需两轮排空。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.98\linewidth]{figure/board-performance.pdf}
+\caption{三级跨帧流水调度。绿色箭头标出首帧路径，紫色虚线框标出三级首次并行的轮次。}
+\label{fig:board-performance}
+\end{figure}
 
 摄像头配置采用 48 MHz 时序时钟、每行 2,240 个时钟和每帧 1,071 行，对应约 20 帧/秒，即每 50 ms 到达一帧。此前竖屏演示中，开启 JPEG 预览后板端姿态处理约为 19 帧/秒。预览端另以 10 次/秒连续读取 5 秒，50 次均收到完整图像，其中观察到 46 张不同画面。这一短时记录衡量已发布画面的更新情况。摄像头曝光至显示器出光的端到端延迟和长时间丢帧率仍待测量。表~\ref{tab:pose-qat-ap} 中的 46.72 AP 对应训练端验证，板端精度仍需在相同人框与解码条件下复测。
-% 绘图说明：画带帧号的多行时序图，分别列采集、PS 预处理、前端、主干、坐标头和显示；标出首帧延迟与稳态相邻输出间隔。未实测的阶段不按比例画，勿将 HLS 估计标作板测；右侧单列摄像头配置 20 FPS、板端观察约 19 FPS 和预览请求 10 Hz。
-\draftfigure{board-performance}{4.7cm}{跨帧调度时序及采集、姿态处理与预览的性能口径}{board-performance}
 
 \section{PS 端软件实现}\label{sec:ps}
 板端软件运行在 AUP-ZU3 的 ARM 上。对每张图，它需要同时管理三种信息：供加速器读取的像素、从网络输入映射回显示画面的坐标变换，以及将两者和推理结果关联起来的帧号。以下按一帧图像在程序中的处理顺序说明。
@@ -356,11 +522,11 @@ HLS 报告对坐标头给出的最大延迟估计为 2,647,461 拍，按 100 MHz
 \subsection{摄像头采集与输入预处理}
 程序通过 PYNQ 加载位流和配套的硬件描述，将权重拷入连续 DDR 缓冲区，再配置 OV5640。收到采集请求后，DMA 将一帧 RGB565 数据写入原始帧槽。PS 检查采集状态、DMA 完成标志和实际字节数，确认收到 $640\times480\times2$ 字节后，令该槽的 CPU 缓存失效，再用 OpenCV 将像素转换为三通道 RGB。读回长度异常或采集超时会中止本次运行，以免将残帧送入网络。
 
-竖屏演示将画面顺时针旋转 $90^\circ$，得到宽 480、高 640 的正立图像。它与宽 192、高 256 的网络输入同为 $3:4$，因此整帧可直接作双线性缩放，画面四周无需填黑。横屏模式允许指定固定人体框 $(x,y,w,h)$。程序以框中心为裁剪中心，取窗口宽度 $1.25\max(w,0.75h)$，再按 $3:4$ 确定高度，以仿射变换采样；超出原图的部分由 OpenCV 默认填零。两种模式都保存逆变换。当前摄像头演示依赖取景或固定窗口，镜头内出现多个人时仍只输出一组关节。
+网页切换至板载摄像头时，程序保留原图的全部 480 行，从左右两侧各裁去 140 列，得到宽 360、高 480 的画面，再通过双线性插值缩放至 $192\times256$。这一路径保持 $3:4$ 的宽高比，无需旋转或补边。相机竖装时也可以选择顺时针或逆时针旋转 $90^\circ$ 后再缩放。横屏模式允许指定固定人体框 $(x,y,w,h)$。程序以框中心为裁剪中心，取窗口宽度 $1.25\max(w,0.75h)$，再按 $3:4$ 确定高度，以仿射变换采样；超出原图的部分由 OpenCV 默认填零。各模式均保存逆变换。当前摄像头演示依赖取景或固定窗口，镜头内出现多个人时仍只输出一组关节。
 
 对裁剪后的每个 RGB 字节 $p$，PS 翻转其最高位，并按有符号 8 位整数解释结果，等价于 $q=p-128$。因此黑、灰、白三个像素值 0、128、255 分别编码为 $-128$、0、127。数据按像素交错排列，每帧写入 $256\times192\times3=147{,}456$ 字节，刷新输入缓存后交给 PL。
-% 绘图说明：用同一幅采集图并排展示两条预处理路径。上排示意相机竖装、旋转、整帧等比缩放；下排在横屏图上画出固定框中心和扩展后的 3:4 采样窗口。标注宽×高、RGB565→RGB 和 INT8 编码。
-\draftfigure{ps-preprocess}{4.7cm}{竖屏整帧缩放与横屏固定窗口的输入映射}{ps-preprocess}
+% 绘图说明：用同一幅采集图并排展示两条预处理路径。上排示意左右各裁去 140 列、居中取景、等比缩放；下排在横屏图上画出固定框中心和扩展后的 3:4 采样窗口。标注宽×高、RGB565→RGB 和 INT8 编码。
+\draftfigure{ps-preprocess}{4.7cm}{居中裁剪与固定人体框的输入映射}{ps-preprocess}
 
 \subsection{双缓冲调度与帧号配对}
 PS 以一轮顶层 IP 调用推进三级流水。第 0 轮仅使能前端，第 1 轮加入主干，第 2 轮起坐标头开始输出。以第 2 轮为例，前端读第 2 帧输入，主干读第 1 帧的前端特征，坐标头读第 0 帧的主干特征。PS 向 AXI4-Lite 寄存器写入本轮使能和各缓冲区物理地址，启动 IP 后准备下一帧；在复用相应槽位前等待本轮计算完成。有限帧采集在最后一帧送入后继续运行两轮，让在途结果全部返回。
@@ -370,14 +536,18 @@ PS 以一轮顶层 IP 调用推进三级流水。第 0 轮仅使能前端，第 
 \draftfigure{ps-frame-pairing}{4.2cm}{PS 按轮次调度加速器并按帧号取回对应画面}{ps-frame-pairing}
 
 \subsection{SimCC 解码、坐标还原与骨架绘制}
-坐标头对每个关节 $j$ 输出 448 个分数。PS 将每行拆成长度为 192 的横轴向量 $X_j$ 和长度为 256 的纵轴向量 $Y_j$，分别取最大值所在下标。由于所选模型的坐标分箱倍率 $k=1$，两下标直接给出网络输入上的像素坐标 $(u_j,v_j)$。竖屏模式按 OpenCV 的像素中心约定映射回正立画面，结果为 $(2.5u_j+0.75,\,2.5v_j+0.75)$；横屏模式则应用该帧保存的逆仿射矩阵。
+坐标头对每个关节 $j$ 输出 448 个分数。PS 将每行拆成长度为 192 的横轴向量 $X_j$ 和长度为 256 的纵轴向量 $Y_j$，分别取最大值所在下标。由于所选模型的坐标分箱倍率 $k=1$，两下标直接给出网络输入上的像素坐标 $(u_j,v_j)$。板载预览在裁剪后的 $360\times480$ 画面上绘制骨架。按 OpenCV 的像素中心约定，横纵坐标的缩放系数均为 $360/192=1.875$。对筛选和平滑后的坐标 $(\hat u_j,\hat v_j)$，显示位置为
+\[
+(x_j,y_j)=(1.875\hat u_j+0.4375,\;1.875\hat v_j+0.4375).
+\]
+若需映射回原始 $640\times480$ 画面，横坐标还需加上左侧裁去的 140 个像素。固定人体框模式则使用该帧保存的逆仿射矩阵。
 
-绘制程序取 $s_j=\min(\max X_j,\max Y_j)$ 作为关节分数。当前竖屏预览入口使用阈值 0.55，即两个轴的峰值都达到阈值才显示该点；一条骨骼的两个端点都可见才连线。该分数采用网络原始响应，阈值不具有概率含义。即使画面无人，两段分数也各有最大值，因此逐点过滤仍可能留下零星关节。固定机位下可在推理前加入背景差分和人物候选框，在无人时跳过推理，在有人时更新裁剪窗口；此项属于后续算法设计。
+程序分别对横、纵轴分数做 Softmax，取两个峰值概率的几何平均作为关节分数。各关节的显示阈值在 0.040 至 0.055 之间。程序先检查肩、髋和面部关键点的组合以及躯干跨度，再剔除长度异常的骨段。有效点少于 5 个时不绘制骨架。相邻帧中持续可见且位移较小的关节按当前帧 60\%、上一帧 40\% 平滑，失去观测的关节立即隐藏。仅当两个端点均可见时才绘制连线。
 % 绘图说明：选一帧抬手画面，左侧画同一手腕的横纵分数及峰值；中间标出网络坐标及逆变换后的手腕位置；右侧并排展示过滤前后骨架，用虚线说明被低分端点抑制的连线。
 \draftfigure{ps-simcc-overlay}{4.6cm}{分轴峰值解码、坐标还原与可见关节筛选}{ps-simcc-overlay}
 
 \subsection{本地显示、手机预览与结果留存}
-竖屏实时程序将骨架直接画在正立 RGB 图的显示副本上，通过 OpenCV 桌面窗口输出到 Mini DisplayPort 显示器。手机预览复用同一张标注图：后台线程以质量参数 72 编码 JPEG，先写临时文件，完成后原子替换当前预览图。发布间隔目标为 100 ms；若上一次编码仍在进行，当前帧跳过发布，避免旧图在编码队列中积压。板端 HTTP 服务只监听本机回环地址。Windows 笔记本提供 HTTPS 入口，通过 SSH 本地端口转发访问该服务。手机浏览器轮询最新 JPEG，网络较慢时可以跳过中间画面。
+板载实时程序将骨架画在裁剪或旋转后的 RGB 图像副本上，通过 OpenCV 桌面窗口输出到 Mini DisplayPort 显示器。手机预览复用同一张标注图：后台线程以质量参数 72 编码 JPEG，先写临时文件，完成后原子替换当前预览图。发布间隔目标为 100 ms；若上一次编码仍在进行，当前帧跳过发布，避免旧图在编码队列中积压。板端 HTTP 服务只监听本机回环地址。Windows 笔记本提供 HTTPS 入口，通过 SSH 本地端口转发访问该服务。手机浏览器轮询最新 JPEG，网络较慢时可以跳过中间画面。
 
 手机摄像头模式下，浏览器保留原帧，将 $3:4$ 选区缩放至宽 192、高 256 后编码为 JPEG。PS 解码图像并逐帧调度三级计算，不使用板载连续采集模式的跨帧流水。浏览器核对返回结果的会话、帧号和选区，匹配后才一并更新画面与骨架。等待期间保留上一帧的标注结果，避免把旧坐标叠加到新的取景画面上。
 

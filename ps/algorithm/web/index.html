@@ -6,7 +6,8 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#111a21;color:#ecf1ef;font:16px "Noto Sans",system-ui,sans-serif}main{max-width:760px;margin:auto;padding:20px}h1{font-size:24px;margin:0 0 16px}nav{display:flex;gap:8px;margin-bottom:12px}button{font:inherit;background:#25343e;border:1px solid #52616a;border-radius:8px;color:inherit;padding:9px 15px}button[aria-pressed=true]{background:#b5ecd7;color:#10241c}#status{min-height:1.4em;color:#b5ecd7}#board{display:block;width:100%;max-height:68vh;object-fit:contain}
 #stage{position:relative;line-height:0;margin:auto;overflow:hidden;border-radius:10px}
-video{display:block;width:100%;height:auto}
+video{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+#photo{display:block;width:100%;height:auto;background:#0a1015}
 #box{position:absolute;outline:2px solid #92f6ce;outline-offset:-2px;touch-action:none;cursor:move;box-shadow:0 0 0 100vmax #04121855}
 #result{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 label{display:flex;align-items:center;gap:12px;margin:12px 0}
@@ -20,7 +21,8 @@ tr.filtered td{color:#adbcc6}
 <main><h1>LightPose 实时姿态</h1>
 <nav><button id="boardBtn">板载摄像头</button><button id="phoneBtn">手机摄像头</button></nav>
 <p id="status" role="status"></p><img id="board" alt="板载摄像头识别结果" hidden>
-<section id="mobile" hidden><div id="stage"><video playsinline autoplay muted></video><div id="box" aria-label="拖动裁剪框">
+<section id="mobile" hidden><div id="stage"><video playsinline autoplay muted aria-hidden="true"></video>
+<canvas id="photo" width="384" height="512" aria-label="手机摄像头识别结果"></canvas><div id="box" aria-label="拖动裁剪框">
 <canvas id="result" width="384" height="512" aria-hidden="true"></canvas></div></div>
 <label>裁剪范围<input id="size" type="range" min="20" max="100" value="75"></label>
 </section>
@@ -33,12 +35,13 @@ const el = id => document.getElementById(id);
 const video = document.querySelector('video'), board = el('board'), box = el('box');
 const canvas = document.createElement('canvas'); canvas.width=192; canvas.height=256;
 const output=el('result').getContext('2d'), crop=canvas.getContext('2d');
-// The overlay fills the exact 3:4 region sent to the accelerator.
+const photo=el('photo'), picture=photo.getContext('2d');
+const pending=document.createElement('canvas'), snapshot=pending.getContext('2d');
+// Keep the upload source separate from the last completed frame.
 output.scale(2,2);
 output.lineCap='round';
-let cropRevision=0, expiry;
+let cropRevision=0;
 function clearPose(){
-    clearTimeout(expiry);
     output.clearRect(0,0,192,256);
     el('diagnostics').hidden=true;
 }
@@ -89,8 +92,12 @@ function layout(){
     ++cropRevision;
     clearPose();
     if(!video.videoWidth || !video.videoHeight)return;
-    el('stage').style.maxWidth=(68*video.videoWidth/video.videoHeight)+'dvh';
     const {x,y,rw,rh,w,h}=roi();
+    if(photo.width!==w || photo.height!==h){
+        photo.width=w;photo.height=h;
+    }
+    el('stage').style.maxWidth=(68*w/h)+'dvh';
+    el('status').textContent='等待当前选区的识别结果';
     Object.assign(box.style,{left:x/w*100+'%',top:y/h*100+'%',width:rw/w*100+'%',height:rh/h*100+'%'});
 }
 box.onpointerdown=e=>{
@@ -100,13 +107,15 @@ box.onpointerdown=e=>{
 };
 box.onpointermove=e=>{
     if(!drag)return;
-    cx=Math.max(0,Math.min(1,drag.cx+(e.clientX-drag.x)/video.clientWidth));
-    cy=Math.max(0,Math.min(1,drag.cy+(e.clientY-drag.y)/video.clientHeight));layout();
+    cx=Math.max(0,Math.min(1,drag.cx+(e.clientX-drag.x)/photo.clientWidth));
+    cy=Math.max(0,Math.min(1,drag.cy+(e.clientY-drag.y)/photo.clientHeight));layout();
 };
 box.onlostpointercapture=()=>{drag=null}; el('size').oninput=layout; video.onresize=layout;
 let frameUrl;
 function stop(){
     ++generation;clearTimeout(timer);
+    el('mobile').hidden=true;
+    picture.clearRect(0,0,photo.width,photo.height);
     el('diagnostics').hidden=true;
     board.hidden=true;
     board.removeAttribute('src');
@@ -134,33 +143,32 @@ async function upload(g){
     if(g!==generation)return;
     try{
         if(video.readyState>=2){
-            const {x,y,rw,rh}=roi(), id=++frame;
+            const {x,y,rw,rh,w,h}=roi(), id=++frame;
             const revision=cropRevision;
-            const captured=performance.now();
-            crop.drawImage(video,x,y,rw,rh,0,0,192,256);
+            if(pending.width!==w || pending.height!==h){
+                pending.width=w;pending.height=h;
+            }
+            snapshot.drawImage(video,0,0,w,h);
+            crop.drawImage(pending,x,y,rw,rh,0,0,192,256);
             const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.90));
             if(g!==generation)return;
+            if(revision!==cropRevision){timer=setTimeout(()=>upload(g),0);return}
+            if(!jpeg)throw new Error('图像编码失败');
             const region=[client,x,y,rw,rh].join(',');
             const r=await api('/api/frame',{method:'POST',headers:{'X-LightPose':'1','X-Frame':String(id),'X-Session':state.session,'X-Crop':region},body:jpeg});
             if(g!==generation)return;
-            const age=performance.now()-captured;
             if(revision===cropRevision && r.frame===id && r.session===state.session){
-                if(age<1000){
-                    draw(r.points,r.visible);
-                    showScores(r);
-                    el('status').textContent='拖动取景框，让人物居中';
-                    expiry=setTimeout(clearPose,1000-age);
-                }else{
-                    clearPose();
-                    el('status').textContent='画面延迟过高，等待新结果';
-                }
+                picture.drawImage(pending,0,0);
+                draw(r.points,r.visible);
+                showScores(r);
+                el('status').textContent='识别结果 · 拖动取景框，让人物居中';
             }
         }
     }catch(e){
         if(g!==generation)return;
-        clearPose();
         el('status').textContent=e.message;
         if(e.status===409||e.status===503){stop();return}
+        el('status').textContent='画面暂停，正在重试（'+e.message+'）';
     }
     if(g===generation)timer=setTimeout(()=>upload(g),100);
 }
