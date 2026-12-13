@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from camera import Camera
 from accelerator import launch, wait_done, decode
+from pose_filter import PoseFilter
 
 
 def main():
@@ -23,7 +24,8 @@ def main():
     parser.add_argument('--weights',default=str(Path(__file__).resolve().parents[1] / 'hardware/weights.i8'))
     parser.add_argument('--frames',type=int,default=20)
     framing = parser.add_mutually_exclusive_group()
-    framing.add_argument('--portrait',choices=('cw','ccw'),help='rotate the sensor image, then resize the full portrait frame')
+    framing.add_argument('--portrait', choices=('center', 'cw', 'ccw'),
+                         help='crop the center without rotation, or rotate 90 degrees cw/ccw')
     framing.add_argument('--bbox',nargs=4,type=float,default=(0,0,640,480),metavar=('X','Y','W','H'))
     parser.add_argument('--display',action='store_true',help='show matching camera frames and skeletons on Mini DisplayPort')
     parser.add_argument('--live',action='store_true',help='continuously show pose on DisplayPort without saving frames')
@@ -31,12 +33,12 @@ def main():
     parser.add_argument('--bars',action='store_true')
     parser.add_argument('--output',type=Path)
     parser.add_argument('--preview-jpeg', type=Path, help='publish the latest annotated portrait frame for the phone preview')
-    parser.add_argument('--min-score', type=float, default=0.4,
-                        help='minimum raw SimCC peak required on both axes to draw a joint')
+    parser.add_argument('--min-score', type=float,
+                        help='optional additional minimum raw SimCC peak on both axes')
     args=parser.parse_args()
     if args.preview_jpeg and not (args.live and args.portrait):
         parser.error('--preview-jpeg requires --live and --portrait')
-    if not np.isfinite(args.min_score):
+    if args.min_score is not None and not np.isfinite(args.min_score):
         parser.error('--min-score must be finite')
     if args.frames<1 or min(args.bbox[2:])<=0:
         parser.error('expected positive frame count and box dimensions')
@@ -72,12 +74,19 @@ def main():
     preview_job = None
     next_preview = 0.0
 
-    def publish_preview(image):
+    pose_filter = PoseFilter()
+
+    def publish_preview(image, scores, visible, reasons):
         destination = args.preview_jpeg
         temporary = destination.with_suffix('.tmp.jpg')
         if not cv2.imwrite(str(temporary), image, [cv2.IMWRITE_JPEG_QUALITY, 72]):
             raise IOError(f'Cannot encode {destination}')
         temporary.replace(destination)
+        stats = destination.with_suffix('.json')
+        temp_stats = stats.with_suffix('.tmp.json')
+        temp_stats.write_text(json.dumps(dict(scores=scores.tolist(), visible=visible.tolist(),
+                                              reasons=reasons)), encoding='utf-8')
+        temp_stats.replace(stats)
 
     def save_frame(index, rgb, xy, row, visible):
         stem = f"frame_{index+1:05d}"
@@ -164,10 +173,15 @@ def main():
                 row=np.asarray(logits)
                 bins, scores = decode(row)
                 rgb, inv = pending_frames.pop(tick-2)
-                xy=bins@inv[:,:2].T+inv[:,2]
-                visible = scores >= args.min_score
+                filtered, visible, reasons = pose_filter.apply(bins, scores)
+                if args.min_score is not None:
+                    peaks = np.minimum(row[:, :192].max(1), row[:, 192:].max(1))
+                    visible = visible & (peaks >= args.min_score)
+                xy = filtered @ inv[:, :2].T + inv[:, 2]
                 if not args.live:
-                    points.append(dict(frame=tick-1, result_s=completed, keypoints=xy.tolist()))
+                    raw_xy = bins @ inv[:, :2].T + inv[:, 2]
+                    points.append(dict(frame=tick-1, result_s=completed, keypoints=raw_xy.tolist(),
+                                       scores=scores.tolist(), visible=visible.tolist()))
                     if len(jobs) >= 8:
                         jobs.popleft().result()
                     jobs.append(writer.submit(save_frame, tick-2, rgb, xy, row.copy(), visible))
@@ -177,7 +191,7 @@ def main():
                         if args.preview_jpeg and completed >= next_preview and (preview_job is None or preview_job.done()):
                             if preview_job is not None:
                                 preview_job.result()
-                            preview_job = writer.submit(publish_preview, annotated)
+                            preview_job = writer.submit(publish_preview, annotated, scores, visible, reasons)
                             next_preview = max(next_preview + 0.1, completed)
                         if desktop_window:
                             cv2.imshow("LightPose", annotated)

@@ -25,7 +25,9 @@ def decode(logits):
     if not np.isfinite(logits).all():
         raise ValueError("nonfinite pose output")
     x, y = logits[:, :192], logits[:, 192:]
-    return np.stack((x.argmax(1), y.argmax(1)), axis=1), np.minimum(x.max(1), y.max(1))
+    px = 1 / np.exp(x - x.max(1, keepdims=True)).sum(1)
+    py = 1 / np.exp(y - y.max(1, keepdims=True)).sum(1)
+    return np.stack((x.argmax(1), y.argmax(1)), axis=1), np.sqrt(px * py)
 
 
 class PhoneInference:

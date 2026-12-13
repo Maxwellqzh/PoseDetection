@@ -21,6 +21,7 @@ import numpy as np
 from PIL import Image
 
 from accelerator import PhoneInference
+from pose_filter import PoseFilter
 
 BASE = Path(__file__).resolve().parent
 MAX_JPEG = 256 * 1024
@@ -48,6 +49,7 @@ class Runtime:
             self.loop = asyncio.new_event_loop()
             asyncio.set_event_loop(self.loop)
         self.engine = PhoneInference(BASE.parent / 'hardware')
+        self.pose_filter = PoseFilter()
 
     def release_engine(self):
         self.engine = None
@@ -72,6 +74,7 @@ class Runtime:
             self.worker.submit(self.release_engine).result()
         self.mode = 'off'
         self.preview.unlink(missing_ok=True)
+        self.preview.with_suffix('.json').unlink(missing_ok=True)
         self.session = secrets.token_hex(12)
 
     def switch(self, mode, session=None):
@@ -85,7 +88,7 @@ class Runtime:
             self.stop()
             if mode == 'board':
                 cmd = [sys.executable, str(BASE/'capture_pose.py'), '--live', '--portrait',
-                       'cw', '--min-score', '0.55', '--preview-jpeg', str(self.preview)]
+                       'center', '--preview-jpeg', str(self.preview)]
                 if self.headless:
                     cmd.append('--headless')
                 self.process = subprocess.Popen(cmd, cwd=self.directory)
@@ -94,7 +97,7 @@ class Runtime:
             self.mode = mode
             return self.status()
 
-    def infer(self, session, frame, rgb):
+    def infer(self, session, frame, rgb, context=None):
         if not self.lock.acquire(blocking=False):
             raise Conflict('推理或模式切换进行中')
         try:
@@ -106,7 +109,9 @@ class Runtime:
                 # A subsequent session reloads the overlay before using the core.
                 self.stop()
                 raise
-            return dict(session=session, frame=frame, points=points, scores=scores)
+            xy, visible, reasons = self.pose_filter.apply(points, scores, context)
+            return dict(session=session, frame=frame, points=xy.tolist(), scores=scores,
+                        visible=visible.tolist(), reasons=reasons)
         finally:
             self.lock.release()
 
@@ -135,7 +140,18 @@ class Handler(BaseHTTPRequestHandler):
             with rt.lock:
                 state = rt.status()
             self.send(200, state)
+        elif path == '/api/joints':
+            with rt.lock:
+                state = rt.status()
+                if state['mode'] == 'board' and not state['failed']:
+                    try:
+                        state.update(json.loads(rt.preview.with_suffix('.json').read_text()))
+                    except FileNotFoundError:
+                        pass
+            self.send(200, state)
         elif path == '/frame.jpg':
+            if rt.status()['failed']:
+                return self.send(503, {'error': '采集已退出'})
             try:
                 image = rt.preview.read_bytes()
             except FileNotFoundError:
@@ -177,7 +193,8 @@ class Handler(BaseHTTPRequestHandler):
                 if bgr is None or bgr.shape != (256, 192, 3):
                     raise ValueError('JPEG 解码失败')
                 result = rt.infer(self.headers.get('X-Session'), frame,
-                                  cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+                                  cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB),
+                                  self.headers.get('X-Crop', '')[:128])
             self.send(200, result)
         except Conflict as exc:
             self.send(409, {'error': str(exc)})

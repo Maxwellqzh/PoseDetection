@@ -5,13 +5,20 @@
 <title>LightPose · 实时姿态</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#111a21;color:#ecf1ef;font:16px "Noto Sans",system-ui,sans-serif}main{max-width:760px;margin:auto;padding:20px}h1{font-size:24px;margin:0 0 16px}nav{display:flex;gap:8px;margin-bottom:12px}button{font:inherit;background:#25343e;border:1px solid #52616a;border-radius:8px;color:inherit;padding:9px 15px}button[aria-pressed=true]{background:#b5ecd7;color:#10241c}#status{min-height:1.4em;color:#b5ecd7}#stage{position:relative;line-height:0}video,#board{display:block;width:100%;max-height:68vh;object-fit:contain}#stage video{max-height:none;height:auto}#box{position:absolute;border:3px solid #92f6ce;touch-action:none;cursor:move;box-shadow:0 0 0 1px #10241c inset}label{display:flex;align-items:center;gap:12px;margin:12px 0}input{flex:1}canvas{max-width:100%;border-radius:6px}h2{font-size:16px}[hidden]{display:none!important}
+details{margin-top:16px}summary{cursor:pointer;color:#b5ecd7}
+table{width:100%;font-variant-numeric:tabular-nums;text-align:left}
+td,th{padding:5px;border-bottom:1px solid #354650}td:last-child{color:#b5ecd7}
+tr.filtered td{color:#adbcc6}
 </style>
 <main><h1>LightPose 实时姿态</h1>
 <nav><button id="boardBtn">板载摄像头</button><button id="phoneBtn">手机摄像头</button></nav>
 <p id="status" role="status"></p><img id="board" alt="板载摄像头识别结果" hidden>
 <section id="mobile" hidden><div id="stage"><video playsinline autoplay muted></video><div id="box" aria-label="拖动裁剪框"></div></div>
 <label>裁剪范围<input id="size" type="range" min="20" max="100" value="75"></label>
-<h2>当前裁剪的识别结果</h2><canvas id="result" width="192" height="256"></canvas></section></main>
+<h2>当前裁剪的识别结果</h2><canvas id="result" width="192" height="256"></canvas></section>
+<details id="diagnostics" hidden><summary id="count"></summary>
+<table><thead><tr><th>关节</th><th>双轴峰值分数</th><th>显示状态</th></tr></thead>
+<tbody id="joints"></tbody></table></details></main>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
@@ -21,6 +28,40 @@ const output=el('result').getContext('2d'), crop=canvas.getContext('2d');
 const links=[[0,1],[0,2],[1,3],[2,4],[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
 let state, generation=0, frame=0, stream, timer, drag;
 let cx=.5, cy=.5;
+const client = Math.random().toString(36).slice(2);
+const names = '鼻 左眼 右眼 左耳 右耳 左肩 右肩 左肘 右肘 左腕 右腕 左髋 右髋 左膝 右膝 左踝 右踝'.split(' ');
+const rows = names.map(name=>{
+    const row=el('joints').insertRow();
+    row.insertCell().textContent=name;
+    row.insertCell();
+    row.insertCell();
+    return row;
+});
+function showScores({scores,visible,reasons}){
+    const count=visible.filter(Boolean).length;
+    el('diagnostics').hidden=false;
+    el('count').textContent=(count ? '显示 '+count+'/17 个关节' : '未检出可靠骨架')+' · 查看分数';
+    if(!el('diagnostics').open)return;
+    rows.forEach((row,i)=>{
+        row.classList.toggle('filtered',!visible[i]);
+        row.cells[1].textContent=scores[i].toFixed(3);
+        row.cells[2].textContent=visible[i]?'显示':reasons[i];
+    });
+}
+async function pollScores(g){
+    if(g!==generation)return;
+    try{
+        const data=await api('/api/joints');
+        if(g!==generation)return;
+        if(data.failed || data.session!==state.session){
+            stop();
+            el('status').textContent=data.failed?'采集已退出，请点击板载摄像头重试':'模式已切换，请重新选择摄像头';
+            return;
+        }
+        if(data.scores)showScores(data);
+    }catch(e){if(g===generation)el('diagnostics').hidden=true}
+    if(g===generation)setTimeout(()=>pollScores(g),400);
+}
 function roi(){
     const w=video.videoWidth,h=video.videoHeight;
     const rw=Math.min(w,h*.75)*Number(el('size').value)/100,rh=rw/.75;
@@ -45,6 +86,7 @@ box.onpointermove=e=>{
 box.onlostpointercapture=()=>{drag=null}; el('size').oninput=layout; video.onresize=layout;
 function stop(){
     ++generation;clearTimeout(timer);
+    el('diagnostics').hidden=true;
     board.onload=board.onerror=null;board.removeAttribute('src');
     if(stream)stream.getTracks().forEach(t=>t.stop());
     stream=null;video.srcObject=null;output.clearRect(0,0,192,256);
@@ -54,13 +96,13 @@ async function api(path,options){
     if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status});
     return data;
 }
-function draw(points,scores){
+function draw(points,visible){
     output.drawImage(canvas,0,0);output.strokeStyle='#ffe34a';output.lineWidth=2;
-    for(const [a,b] of links)if(scores[a]>=.55&&scores[b]>=.55){
+    for(const [a,b] of links)if(visible[a]&&visible[b]){
         output.beginPath();output.moveTo(...points[a]);output.lineTo(...points[b]);output.stroke();
     }
     output.fillStyle='#85fa91';
-    points.forEach(([x,y],i)=>{if(scores[i]>=.55){output.beginPath();output.arc(x,y,2,0,2*Math.PI);output.fill()}});
+    points.forEach(([x,y],i)=>{if(visible[i]){output.beginPath();output.arc(x,y,2,0,2*Math.PI);output.fill()}});
 }
 async function upload(g){
     if(g!==generation)return;
@@ -70,9 +112,10 @@ async function upload(g){
             crop.drawImage(video,x,y,rw,rh,0,0,192,256);
             const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.90));
             if(g!==generation)return;
-            const r=await api('/api/frame',{method:'POST',headers:{'X-LightPose':'1','X-Frame':String(id),'X-Session':state.session},body:jpeg});
+            const region=[client,x,y,rw,rh].join(',');
+            const r=await api('/api/frame',{method:'POST',headers:{'X-LightPose':'1','X-Frame':String(id),'X-Session':state.session,'X-Crop':region},body:jpeg});
             if(g!==generation)return;
-            if(r.frame===id&&r.session===state.session){draw(r.points,r.scores);el('status').textContent='识别帧 '+id}
+            if(r.frame===id&&r.session===state.session){draw(r.points,r.visible);showScores(r);el('status').textContent='识别帧 '+id}
         }
     }catch(e){
         if(g!==generation)return;
@@ -109,6 +152,7 @@ async function select(mode){
             board.onload=()=>{el('status').textContent='板载摄像头';timer=setTimeout(poll,100)};
             board.onerror=()=>{el('status').textContent='等待板载画面，请检查摄像头或模式';timer=setTimeout(poll,500)};
             poll();
+            pollScores(g);
         }else{
             el('mobile').hidden=false;video.srcObject=stream;await video.play();layout();upload(g);
         }
