@@ -535,7 +535,7 @@ Clock & Frequency & Period & WNS & TNS & WHS & THS \\
 两个时钟域均满足时序约束。最小建立裕量为 $+0.394$ ns，出现在摄像头接口。最小保持裕量为 $+0.010$ ns，出现在计算时钟域。
 
 \paragraph{计算延迟与连续吞吐。}
-在 100 MHz 下，按内层流水循环每拍启动一次迭代估算，前端的权重装载和 RGB 卷积主路径共需 787,136 拍，主干 16 个块的参数装载、卷积和特征读写共需 2,422,898 拍。上述估算忽略流水线填充与访存停顿。坐标头采用 HLS 综合报告给出的最大延迟估计值 2,647,461 拍。
+按卷积与全连接层的乘加次数统计，每帧共需 84.561 MMAC。前端占 10.23\%，其中首层 RGB 卷积的乘加次数为 $128\times96\times16\times3\times3\times3=5{,}308{,}416$，占前端的 61.4\%。主干的 16 个倒残差块合计占 89.18\%，SimCC 坐标头占 0.59\%。
 
 图~\ref{fig:board-performance} 以五帧图像为例。F0 至 F4 为帧号，R0 至 R6 为调度轮次。PS 每启动一次计算 IP 计为一轮。首帧 F0 在 R0 进入前端，R1 进入主干，R2 由坐标头输出结果。
 
@@ -548,14 +548,33 @@ R2 是三级首次同时工作的轮次。此时前端和主干分别处理 F2 �
 \label{fig:board-performance}
 \end{figure}
 
-图~\ref{fig:pipeline-timing} 对比了 R2 轮的摄像头供帧周期与三级 PL 的估算耗时。PS 启动计算 IP 后，等待 F3 采集完成并进行预处理。与此同时，PL 的三级电路分别处理 F2、F1 和 F0。两条路径都完成后，PS 才解码 F0 并绘制骨架。因此，每轮耗时近似为输入准备与 PL 执行时间中的较大值，再加上 PS 后处理和调度时间。
+表~\ref{tab:stage-work} 将各层乘加次数除以该层的并行乘法数，再按阶段求和。前端依次列出 RGB、逐通道和逐点卷积的并行度，主干依次列出逐点和逐通道卷积的并行度。坐标头按标量循环计数。末列表示乘加循环的总迭代次数，未考虑算子间的重叠执行。
+\begin{table}[H]
+\centering
+\caption{Per-Frame Workload and Parallelism by Stage}
+\label{tab:stage-work}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Stage & MACs / Frame & Parallel MACs ($P_i$) & $\sum_i \mathrm{MACs}_i/P_i$ \\
+\midrule
+Front end & 8,650,752 & 12 / 16 / 8 & 749,568 \\
+Backbone & 75,414,528 & 128 / 16 & 1,092,672 \\
+SimCC head & 496,128 & 1 (scalar model) & 496,128 \\
+\bottomrule
+\end{tabular*}
+\end{table}
 
-OV5640 每隔约 50 ms 输出一帧，长于三级 PL 中最大的估算耗时 26.47 ms。开启 JPEG 预览时，整板实测约为 19 帧/秒，平均输出间隔约为 52.6 ms，接近摄像头的供帧周期。后续可优先测量等帧、预处理和解码耗时，区分输入等待与 PS 计算开销。
+主干的逐点卷积与逐通道卷积分别需要 517,248 次和 575,424 次阵列迭代。在 100 MHz 下，按内层循环每拍启动一次迭代估算，乘加部分需 10.93 ms，加上参数装载、特征读写和量化的 13.30 ms，合计约 24.23 ms。
+
+图~\ref{fig:pipeline-timing} 以主干的 24.23 ms 为基准，按表~\ref{tab:stage-work} 末列的迭代次数比例折算各级负载。前端和坐标头的等效时间分别为 16.62 ms 和 11.00 ms。该比例模型假定各级每次迭代的平均开销相同，仅用于比较计算负载。坐标头的 HLS 最大延迟估计为 26.47 ms。
+
+OV5640 每隔约 50 ms 输出一帧。PS 在 PL 运行期间准备下一帧，待两者完成后解码并绘制骨架。开启 JPEG 预览时，整板实测约为 19 帧/秒，平均输出间隔约为 52.6 ms。
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=.98\linewidth]{figure/pipeline-timing.pdf}
-\caption{稳态轮次 R2 的任务分工、PL 耗时估算与摄像头供帧周期}
+\caption{摄像头供帧周期与按乘加迭代次数折算的三级等效时间}
 \label{fig:pipeline-timing}
 \end{figure}
 
