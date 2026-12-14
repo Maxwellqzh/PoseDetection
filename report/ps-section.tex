@@ -1,0 +1,210 @@
+% !TeX root = main.tex
+% 本节使用主文档的图表样式。图像尺寸按宽 × 高排列，像素和流水线帧号从 0 起算。
+\section{PS 端软件实现}\label{sec:ps}
+PS 通过 PYNQ 加载位流，将量化权重写入连续的 DDR 缓冲区，并调度 PL 完成姿态估计。加速器每次输出单人 17 个关键点的坐标响应。PS 解码并筛选关键点，随后由 PS 或浏览器将其映射到显示画面。
+
+两种摄像头共用一套加速器。表~\ref{tab:ps-modes} 比较了两种模式下的配对方式。板载模式中，不同帧同时处于不同计算级，PS 需要找回与输出对应的图像。手机模式中，原帧保存在浏览器端，板端只需回传关键点及其关联信息。
+
+\begin{table}[H]
+  \centering\small
+  \caption{两种摄像头模式下的图像处理与结果配对}\label{tab:ps-modes}
+  \begin{tabularx}{\linewidth}{@{}lYY@{}}
+    \toprule
+    处理环节 & 板载摄像头 & 手机摄像头 \\
+    \midrule
+    输入图像 & DMA 写入的 RGB565 帧 & 浏览器上传的 JPEG 选区 \\
+    输入准备 & PS 裁剪、缩放并量化 & 浏览器裁剪缩放，PS 解码量化 \\
+    推理调度 & 三级并行处理不同帧 & 同一帧依次通过三级 \\
+    结果配对 & PS 按帧号取回图像与逆变换 & 浏览器核对会话、帧号和选区版本 \\
+    网页显示 & 浏览器读取已标注的 JPEG & 浏览器在送检原帧上绘制骨架 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\textbf{缓冲区分配。}PS 通过 AXI4-Lite 写入各缓冲区的物理地址和本轮使能字。表~\ref{tab:ps-buffers} 列出两条路径在板端分配的连续内存。板载模式使用双缓冲，使相邻两级能同时读写不同帧。手机模式按级串行计算，每级只需保留一帧的特征。
+
+\begin{table}[H]
+  \centering\small
+  \caption{两种输入模式下 PS 分配的 DDR 缓冲槽}\label{tab:ps-buffers}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrr@{}}
+    \toprule
+    缓冲区 & 数据格式 & 每槽字节数 & 板载槽数 & 手机槽数 \\
+    \midrule
+    摄像头原始帧 & RGB565 & 614,400 & 2 & 0 \\
+    网络输入 & INT8 & 147,456 & 2 & 1 \\
+    前端特征 & INT8 & 98,304 & 2 & 1 \\
+    主干特征 & INT8 & 7,680 & 2 & 1 \\
+    坐标响应 & FP32 & 30,464 & 1 & 1 \\
+    模型权重 & INT8 & 488,560 & 1 & 1 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\textbf{帧号与结果留存。}有限帧采集时，PS 保存未标注图、骨架图和响应矩阵。内部帧号从 0 起，文件名与 \texttt{keypoints.json} 中的编号从 1 起。JSON 记录平滑前的逆映射坐标、分数、可见性和结果返回时刻。复核时须按帧序重放平滑过程。
+
+\textbf{计时范围。}\texttt{profile\_stages.py} 分别对各级和整轮计算计时，从 PS 写入寄存器开始，到读出完成标志为止。每组预热 3 次后采样 30 次，统计均值、中位数和第 95 百分位数。计时不含图像采集与显示。
+
+\begingroup
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{6pt}
+\setlength{\belowdisplayskip}{6pt}
+\captionsetup{font=small,skip=5pt,justification=centering}
+
+\clearpage
+
+\subsection{图像采集与输入量化}\label{sec:ps-input}
+PS 通过 SCCB 配置 OV5640。下文以宽、高的顺序表示图像尺寸，像素下标从 0 起算。DMA 将一帧 RGB565 数据写入 DDR 后，PS 检查传输状态与接收长度。每帧应包含 $640\times480\times2=614{,}400$ 字节。若传输超时或长度异常，程序终止采集。校验通过后，PS 使相应缓存行失效，读取像素并转换为 RGB。
+
+\textbf{居中裁剪。}板载预览服务保留原图第 140 至 499 列和全部 480 行，得到宽高比为 $3:4$ 的图像。程序将该图等比缩放至 $192\times256$，同时保留 $360\times480$ 的裁剪图用于显示。摄像头竖装时，也可指定顺时针或逆时针旋转 $90^\circ$，再缩放整幅图像。
+
+\textbf{固定框采样。}设人体框的左上角为 $(x,y)$，宽和高分别为 $w$ 和 $h$。程序以人体框中心为采样中心，按下式确定窗口尺寸
+\[
+ W_c=1.25\max\{w,3h/4\},\qquad H_c=4W_c/3 .
+\]
+图~\ref{fig:ps-preprocess}(b) 中，人体框为 $(200,80,240,320)$。采样窗口向左右各扩展 30 像素，向上下各扩展 40 像素，得到左上角为 $(170,40)$、宽高为 $300\times400$ 的区域。两种取景方式均采用双线性插值，固定框采样时对越界区域补零。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.94\linewidth]{figure/ps/preprocess.pdf}
+  \caption{居中裁剪与固定框采样。两行分别取自
+    \href{https://www.tensorflow.org/hub/tutorials/movenet}{MoveNet 公开示例}的第 14 帧和第 37 帧}\label{fig:ps-preprocess}
+\end{figure}
+
+\textbf{输入量化。}设采样后的通道值为 $p$。网络输入为 $(p-128)/128$，按 $1/128$ 的尺度量化后得到 $q=p-128$。PS 将每个字节与 \texttt{0x80} 异或，按有符号整数解释结果。图~\ref{fig:ps-preprocess}(a) 中，位置 $(112,96)$ 的 RGB 值 $(0,8,16)$ 编码为 $(-128,-120,-112)$。每帧按 RGB 交错存放 147,456 字节，PS 刷新缓存后即可启动计算。
+
+\textbf{采样验证。}在居中、偏移与部分越界三种固定框条件下，逐点比较程序返回的逆仿射变换与解析计算结果。共检查 $3\times192\times256=147{,}456$ 个采样位置，两轴坐标分量的最大绝对差为 $2.85\times10^{-5}$ 像素。越界测试中有 7,632 个位置的插值邻域完全位于图像外，三个通道均编码为 $-128$。
+
+\clearpage
+
+\subsection{跨帧调度与图像配对}\label{sec:ps-pair}
+板载模式采用表~\ref{tab:ps-buffers} 所列的双缓冲区，上一级向一个槽写入特征，下一级从另一槽读出前一帧的特征，下一轮交换读写位置。设有限帧模式共采集 $N$ 帧，帧号从 0 起算。前端、主干与坐标头的级号依次为 $k=0,1,2$。第 $t$ 轮中，PS 仅在 $0\leq t-k<N$ 时使能第 $k$ 级。每轮向计算核写入的使能字为
+\[
+ m_t=\sum_{k=0}^{2}2^k\,\mathrm{I}\{0\leq t-k<N\},\qquad 0\leq t\leq N+1 .
+\]
+其中 $\mathrm{I}$ 为指示函数。有限帧模式在最后一帧输入后再运行两轮，共调用加速器 $N+2$ 次。连续采集时，PS 从第 2 轮起将使能字保持为 7，在 PL 计算期间准备下一帧。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.94\linewidth]{figure/ps/frame-pairing.pdf}
+  \caption{三帧输入的调度时序。相同底色表示同一帧在不同计算级中的位置}\label{fig:ps-frame-pairing}
+\end{figure}
+
+图~\ref{fig:ps-frame-pairing} 中，第 2 轮的前端读取第 2 帧，坐标头输出第 0 帧的分数。两帧先后使用输入槽 0，因此槽号无法唯一标识图像。PS 按帧号 $i$ 保存显示图与逆变换 $(I_i,A_i)$，在第 $t$ 轮坐标头返回结果时，取出并移除键为 $t-2$ 的记录。
+
+\textbf{配对验证。}在上位机模拟相机、DMA 和计算核，将左腕响应峰值设在靶心处，其余 16 点固定。保持各帧响应不变，将取图顺序从 $(0,1,2)$ 改为 $(1,2,0)$。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.94\linewidth]{figure/ps/pair-test.pdf}
+  \caption{第 0 帧左腕标记与靶环的局部对照，以及三帧标记到靶心的欧氏距离}\label{fig:ps-pair-test}
+\end{figure}
+
+按帧号取图时，三帧的标记均与靶心重合。图~\ref{fig:ps-pair-test} 中，错配组首帧的标记位于 $(240,90)$，靶心位于 $(330,180)$，两点相距 127.28 像素。三帧平均偏差为 144.85 像素。
+
+\clearpage
+
+\subsection{SimCC 解码与骨架绘制}\label{sec:ps-score}
+计算完成后，PS 使输出缓存失效，再读取 $17\times448$ 的单精度响应矩阵，检查各元素是否有限。每个关节对应一行。关节 $j$ 的前 192 项为横轴响应 $X_j$，后 256 项为纵轴响应 $Y_j$。当前模型的坐标分箱倍率为 1，两个峰值的下标即为网络输入中的坐标
+\[
+ u_j=\underset{0\le u<192}{\arg\max}\,X_j(u),\qquad
+ v_j=\underset{0\le v<256}{\arg\max}\,Y_j(v).
+\]
+为量化两轴响应的集中程度，PS 分别对两轴进行 Softmax 归一化，再取峰值的几何平均作为关节分数。计算前先减去各轴最大值，以避免指数运算溢出。
+\[
+ p_j^x=\frac{1}{\sum_{u=0}^{191}\exp[X_j(u)-X_j(u_j)]},\quad
+ p_j^y=\frac{1}{\sum_{v=0}^{255}\exp[Y_j(v)-Y_j(v_j)]},\quad
+ s_j=\sqrt{p_j^x p_j^y}.
+\]
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.94\linewidth]{figure/ps/simcc-overlay.pdf}
+  \caption{W8A8 模型在图~\ref{fig:ps-preprocess}(a) 样图上的离线推理结果及左踝的归一化响应}\label{fig:ps-simcc-overlay}
+\end{figure}
+
+图~\ref{fig:ps-simcc-overlay} 中，左踝峰值位于 $(128,193)$，两轴归一化峰值分别为 0.09649 和 0.08829，得分为 0.09230。该分数衡量峰值集中程度，不能直接反映定位误差。例如图~\ref{fig:ps-temporal} 中，第 15 帧抬臂时腕部标记仍偏离手腕。
+
+\textbf{分关节阈值。}当 $s_j\geq\tau_j$ 时，关节成为候选点。鼻、眼和踝的阈值为 0.055，耳为 0.050，肩、腕和膝为 0.045，肘和髋为 0.040。上述样图的 17 个关节均通过筛选。对项目导出时保存的固定随机输入，右眼得分最高（0.04231），低于其阈值 0.055，其余关节也均低于各自阈值。
+
+\textbf{人体结构约束。}候选点须达到 5 个，且至少包含一个肩点和一个髋点。近景中若双肩和至少两个面部点可见，则允许髋部缺失。以可见肩、髋点外接框的对角线长度 $d$ 表示躯干跨度，要求 $d\geq12$ 个输入像素。对肩肘、肘腕、髋膝和膝踝四类骨段，若两端均可见且长度超出 $[\max(3,0.1d),\,2.2d]$，则剔除远端点。髋或膝缺失时，同侧膝或踝随之隐藏。最终不足 5 个点时隐藏整副骨架。
+
+\clearpage
+
+% 同一关节的历史状态在选区变化或失去观测时不再沿用。
+\textbf{时序平滑。}设当前输入坐标为 $z_t$，上次平滑坐标为 $\hat z_{t-1}$。若同一选区的关节连续可见、处理间隔小于 $0.5$~s，且 $\lVert z_t-\hat z_{t-1}\rVert_2<12$ 个像素，则显示所用的坐标为
+\[
+ \hat z_t=0.6z_t+0.4\hat z_{t-1}.
+\]
+其余可见点直接采用本次坐标。缺失点立即隐藏，仅当两个端点均可见时才绘制骨段。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.94\linewidth]{figure/ps/temporal.pdf}
+  \caption{连续三帧的骨架与左踝横坐标。虚线表示峰值下标，实线表示平滑后的坐标}\label{fig:ps-temporal}
+\end{figure}
+
+\textbf{连续帧复算。}图~\ref{fig:ps-temporal} 给出按 100~ms 间隔回放的离线推理结果。第 14 帧左踝纵坐标保持 193，横坐标由 124 变为 128，平滑后为 $0.6\times128+0.4\times124=126.4$。同期右腕从 $(56,84)$ 移至 $(59,47)$，位移为 37.12 像素，直接采用新位置。
+
+\textbf{坐标逆映射。}居中裁剪时，显示图与网络输入的宽度比为 $a=360/192=1.875$。按像素中心对齐，显示坐标满足
+\[
+ (x',y')=\bigl(a\hat u+(a-1)/2,\;a\hat v+(a-1)/2\bigr).
+\]
+第 14 帧左踝的显示坐标取整后为 $(237,362)$，直接映射原始峰值则为 $(240,362)$。映射回传感器原图时，横坐标还需加 140。固定框模式则使用该帧的逆仿射矩阵还原坐标。
+
+\begin{table}[H]
+  \centering\small
+  \caption{以第 13 帧左踝为初始状态，分别改变处理间隔、位移或选区的回放结果}\label{tab:ps-bound}
+  \begin{tabular*}{.96\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    选区 & 间隔（ms）& 输入横坐标 & 位移（像素） & 输出横坐标 \\
+    \midrule
+    相同 & 499 & 128 & 4 & 126.4 \\
+    相同 & 500 & 128 & 4 & 128.0 \\
+    相同 & 100 & 135 & 11 & 130.6 \\
+    相同 & 100 & 136 & 12 & 136.0 \\
+    变化 & 100 & 128 & 4 & 128.0 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+表~\ref{tab:ps-bound} 各行独立回放。间隔或位移达到阈值，或选区改变时，直接采用当前坐标。
+
+\clearpage
+
+\subsection{Web 后端与双摄像头切换}\label{sec:ps-display}
+AUP-ZU3 的 ARM 处理器运行 \texttt{backend.py}，负责网页托管、摄像头切换和推理调度。如图~\ref{fig:ps-output-preview} 所示，Windows 笔记本接收手机发来的 HTTPS 请求，经 SSH 隧道转发至板端的 HTTP 服务（\texttt{127.0.0.1:18765}）。
+
+% 流程图仅使用主文档已有的 amsmath、xcolor 和 booktabs。
+\begin{figure}[H]
+  \centering\small
+  \definecolor{psreq}{HTML}{205E92}
+  \definecolor{psret}{HTML}{08736E}
+  \setlength{\tabcolsep}{0pt}
+  \renewcommand{\arraystretch}{1.16}
+  \begin{tabular*}{.98\linewidth}{@{\extracolsep{\fill}}ccccc@{}}
+    \textbf{手机浏览器} & $\xrightarrow{\ \mbox{\footnotesize HTTPS}\ }$ &
+    \textbf{Windows 代理} & $\xrightarrow{\ \mbox{\footnotesize SSH 隧道}\ }$ & \textbf{板端 PS} \\
+    网页交互与显示 & Wi-Fi & 请求转发 & USB 网卡 & HTTP 服务 \\
+  \end{tabular*}
+  \par\smallskip
+  \begin{tabular*}{.98\linewidth}{@{\extracolsep{\fill}}ccc@{}}
+    \toprule
+    \multicolumn{3}{c}{\textbf{板载摄像头}} \\
+    轮询预览 & \textcolor{psreq}{$\xrightarrow{\qquad\mbox{\footnotesize \texttt{GET /frame.jpg}}\qquad}$} & 连续采集与推理 \\
+    显示标注图 & \textcolor{psret}{$\xleftarrow{\qquad\mbox{\footnotesize JPEG 标注图像}\qquad}$} & PS 绘制骨架 \\
+    \midrule
+    \multicolumn{3}{c}{\textbf{手机摄像头}} \\
+    保留原帧并裁剪 & \textcolor{psreq}{$\xrightarrow{\ \mbox{\footnotesize \texttt{POST /api/frame}（JPEG）}\ }$} & 单帧推理与解码 \\
+    浏览器绘制骨架 & \textcolor{psret}{$\xleftarrow{\ \mbox{\footnotesize JSON（帧号与关键点）}\ }$} & PS 筛选关键点 \\
+    \bottomrule
+  \end{tabular*}
+  \caption{Web 后端的通信链路与两种摄像头模式下的请求和响应}\label{fig:ps-output-preview}
+\end{figure}
+
+\textbf{模式切换。}浏览器通过 \texttt{GET /api/state} 读取会话编号，随后通过 \texttt{POST /api/mode} 提交目标模式与会话编号。后端校验编号并串行执行切换操作。切换时先停止板载采集进程或释放手机推理实例，再更新会话编号并启动目标模式。来自旧会话的推理请求将收到 HTTP 409 响应。
+
+\textbf{板载预览。}PS 在同帧裁剪图上绘制骨架，供 Mini DisplayPort 显示或网页预览。后台线程以质量参数 72 编码 JPEG，写入临时文件后原子替换预览图。目标发布间隔为 100~ms。若上次编码尚未完成，则跳过本次发布。浏览器成功取图后等待 100~ms 再次请求，另通过 \texttt{/api/joints} 独立获取关节分数与隐藏原因，每次响应后等待 400~ms。两路响应未携带共同帧号，诊断记录与预览图可能来自不同帧。
+
+\textbf{手机取景。}浏览器将送检原帧保存在独立画布中，从该帧裁出 $3:4$ 选区，缩放至 $192\times256$ 后编码为 JPEG 上传。请求头 \texttt{X-Crop} 携带客户端标识和选区参数，供 PS 判断能否沿用上一次平滑结果。PS 校验图像格式、尺寸和 256~KiB 的大小上限，依次写入使能字 1、2、4 完成单帧推理，再以 JSON 返回会话编号、帧号、关节坐标、分数与可见性。等待期间，浏览器保留上一幅标注图。会话、帧号和选区版本均匹配时，浏览器同步更新原帧与骨架。移动或缩放选区后，浏览器清除骨架并丢弃旧选区的响应。
+\par
+\endgroup
+\clearpage
