@@ -1,3 +1,12 @@
+# Local COCO data, experiment outputs and editor history
+/zip/
+/runs/
+/.history/
+**/train2017/
+**/val2017/
+**/test2017/
+**/annotations_trainval2017/
+
 __pycache__/
 *.pyc
 training/src/.runtime/

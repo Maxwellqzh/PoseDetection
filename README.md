@@ -8,6 +8,7 @@ OV5640 的 RGB565 视频经 FPGA 采集到 DDR，板上 ARM 完成图像预处�
 | [hardware/](hardware/README.md) | FPGA（PL）。HLS 计算核心、DVP 采集、Vivado 工程脚本、部署文件和布局布线报告。 |
 | [ps/](ps/README.md) | 板上 ARM（PS）。摄像头配置、裁剪与量化、DDR 双缓冲调度、坐标解码与预览。PS 目录中的 windows 子目录存放电脑端转发脚本。 |
 | [report/](report/main.tex) | 课程报告的 LaTeX 正文；[history/](report/history/) 保存设计演进和早期实验。 |
+| [presentation/](presentation/) | [课程汇报 PPT](presentation/秦振航_李欣然_基于FPGA的实时姿态识别系统.pptx)，介绍姿态估计网络、FPGA 加速器设计与板端演示。 |
 
 ## 使用现成加速器
 

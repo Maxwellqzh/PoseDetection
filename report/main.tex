@@ -89,6 +89,8 @@
     \par\vspace{0.6cm}
     {\large \ReportDate\par}
   \end{flushright}
+  \vspace{1.2cm}
+  {\small GitHub 仓库\quad\url{https://github.com/Maxwellqzh/PoseDetection}\par}
 \end{titlepage}
 
 % --- 摘要与目录：前置部分使用罗马页码 ---
@@ -109,6 +111,22 @@
 整板设计在 100 MHz 计算时钟下满足时序约束。布局布线后，LUT、寄存器、块 RAM 和 DSP 的利用率分别为 43.71\%、22.05\%、61.34\% 和 66.39\%。在 OV5640 以约 20 帧/秒连续采集并开启 JPEG 预览的条件下，系统实测处理速度约为 19 帧/秒。
 \par\vspace{0.6em}
 \noindent\textbf{关键词：}人体姿态估计；量化感知训练；FPGA；SimCC；软硬件协同设计
+\par\vspace{1.5em}
+\noindent\textbf{小组分工}\par
+\vspace{0.5em}
+\begingroup
+\small
+\renewcommand{\arraystretch}{1.35}
+\noindent\begin{tabularx}{\linewidth}{@{}p{2.2cm}p{3.5cm}Y@{}}
+  \toprule
+  成员 & 负责模块 & 主要工作 \\
+  \midrule
+  \MemberOne & 网络设计与 PL 实现 & 姿态估计网络选型、训练与量化，三级流水加速器设计，摄像头接口实现与整板性能测试。\\
+  \addlinespace
+  \MemberTwo & PS 端软件实现 & 图像采集与预处理、跨帧调度与图像配对、关键点解码与骨架绘制、Web 后端与摄像头切换。\\
+  \bottomrule
+\end{tabularx}
+\endgroup
 \clearpage
 \tableofcontents
 \clearpage
